@@ -1,0 +1,75 @@
+package main
+
+import (
+	"log"
+	"os"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/logger"
+	"github.com/gofiber/fiber/v2/middleware/recover"
+	{{- if .HasAuth }}
+	"github.com/gofiber/fiber/v2/middleware/cors"
+	{{- end }}
+	{{- if .HasDB }}
+	"{{ .ModulePath }}/internal/database"
+	{{- end }}
+	{{- if .HasUser }}
+	"{{ .ModulePath }}/internal/routes"
+	{{- end }}
+)
+
+func main() {
+	// Create new Fiber instance
+	app := fiber.New(fiber.Config{
+		ErrorHandler: func(c *fiber.Ctx, err error) error {
+			code := fiber.StatusInternalServerError
+			if e, ok := err.(*fiber.Error); ok {
+				code = e.Code
+			}
+			return c.Status(code).JSON(fiber.Map{
+				"error": err.Error(),
+			})
+		},
+	})
+
+	// Middleware
+	app.Use(logger.New())
+	app.Use(recover.New())
+	{{- if .HasAuth }}
+	app.Use(cors.New(cors.Config{
+		AllowOrigins: "*",
+		AllowHeaders: "Origin, Content-Type, Accept, Authorization",
+		AllowMethods: "GET, POST, PUT, DELETE, OPTIONS",
+	}))
+	{{- end }}
+
+	{{- if .HasDB }}
+	// Initialize database connection
+	if err := database.Connect(); err != nil {
+		log.Fatal("Failed to connect to database:", err)
+	}
+	defer database.Close()
+	{{- end }}
+
+	// Health check endpoint
+	app.Get("/health", func(c *fiber.Ctx) error {
+		return c.JSON(fiber.Map{
+			"status": "ok",
+			"service": "{{ .ProjectName }}",
+		})
+	})
+
+	{{- if .HasUser }}
+	// Setup routes
+	routes.SetupRoutes(app)
+	{{- end }}
+
+	// Get port from environment or use default
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8000"
+	}
+
+	log.Printf("🚀 Server starting on port %s", port)
+	log.Fatal(app.Listen(":" + port))
+}

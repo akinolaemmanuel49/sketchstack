@@ -1,0 +1,281 @@
+package handlers
+
+import (
+	"strconv"
+	{{- if .HasMongo }}
+	"go.mongodb.org/mongo-driver/bson/primitive"
+	{{- end }}
+
+	"{{ .ModulePath }}/internal/models"
+	"github.com/gofiber/fiber/v2"
+)
+
+// CreateUserRequest represents the create user request payload
+type CreateUserRequest struct {
+	Email     string `json:"email" validate:"required,email"`
+	{{- if not .HasAuth }}
+	Password  string `json:"password" validate:"required,min=6"`
+	{{- end }}
+	FirstName string `json:"first_name,omitempty"`
+	LastName  string `json:"last_name,omitempty"`
+}
+
+// UpdateUserRequest represents the update user request payload
+type UpdateUserRequest struct {
+	Email     string `json:"email" validate:"required,email"`
+	FirstName string `json:"first_name,omitempty"`
+	LastName  string `json:"last_name,omitempty"`
+}
+
+// UsersResponse represents paginated users response
+type UsersResponse struct {
+	Users []models.User `json:"users"`
+	Total {{ if .HasPostgres }}int{{ else }}int64{{ end }} `json:"total"`
+	Page  int           `json:"page"`
+	Limit int           `json:"limit"`
+}
+
+// CreateUser handles user creation
+func CreateUser(c *fiber.Ctx) error {
+	var req CreateUserRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid request body",
+		})
+	}
+
+	// Validate required fields
+	if req.Email == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Email is required",
+		})
+	}
+
+	{{- if not .HasAuth }}
+	if req.Password == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Password is required",
+		})
+	}
+	{{- end }}
+
+	// Check if user already exists
+	existingUser, _ := models.GetUserByEmail(req.Email)
+	if existingUser != nil {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+			"error": "User with this email already exists",
+		})
+	}
+
+	{{- if not .HasAuth }}
+	// Hash password
+	hashedPassword, err := utils.HashPassword(req.Password)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid password",
+		})
+	}
+	{{- end }}
+
+	// Create user
+	user := &models.User{
+		Email:     req.Email,
+		{{- if not .HasAuth }}
+		PasswordHash: hashedPassword,
+		{{- end }}
+		FirstName: req.FirstName,
+		LastName:  req.LastName,
+	}
+
+	if err := models.CreateUser(user); err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to create user",
+		})
+	}
+
+	// Remove password hash from response
+	user.PasswordHash = ""
+
+	return c.Status(fiber.StatusCreated).JSON(user)
+}
+
+// GetUsers handles fetching all users with pagination
+func GetUsers(c *fiber.Ctx) error {
+	// Parse pagination parameters
+	page, _ := strconv.Atoi(c.Query("page", "1"))
+	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 || limit > 100 {
+		limit = 10
+	}
+
+	offset := (page - 1) * limit
+
+	// Get users from database
+	users, err := models.GetAllUsers(limit, offset)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to fetch users",
+		})
+	}
+
+	// Get total count
+	total, err := models.CountUsers()
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to count users",
+		})
+	}
+
+	// Remove password hashes from response
+	for i := range users {
+		users[i].PasswordHash = ""
+	}
+
+	response := UsersResponse{
+		Users: users,
+		Total: total,
+		Page:  page,
+		Limit: limit,
+	}
+
+	return c.JSON(response)
+}
+
+// GetUser handles fetching a single user by ID
+func GetUser(c *fiber.Ctx) error {
+	{{- if .HasPostgres }}
+	idStr := c.Params("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid user ID",
+		})
+	}
+	{{- end }}
+	{{- if .HasMongo }}
+	idStr := c.Params("id")
+	id, err := primitive.ObjectIDFromHex(idStr)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid user ID",
+		})
+	}
+	{{- end }}
+
+	user, err := models.GetUserByID(id)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"error": "User not found",
+		})
+	}
+
+	// Remove password hash from response
+	user.PasswordHash = ""
+
+	return c.JSON(user)
+}
+
+// UpdateUser handles updating a user
+func UpdateUser(c *fiber.Ctx) error {
+	{{- if .HasPostgres }}
+	idStr := c.Params("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid user ID",
+		})
+	}
+	{{- end }}
+	{{- if .HasMongo }}
+	idStr := c.Params("id")
+	id, err := primitive.ObjectIDFromHex(idStr)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid user ID",
+		})
+	}
+	{{- end }}
+
+	var req UpdateUserRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid request body",
+		})
+	}
+
+	// Get existing user
+	user, err := models.GetUserByID(id)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"error": "User not found",
+		})
+	}
+
+	// Check if email is being changed and if it's already taken by another user
+	if req.Email != user.Email {
+		existingUser, _ := models.GetUserByEmail(req.Email)
+		if existingUser != nil && {{- if .HasPostgres }}existingUser.ID != id{{- else }}existingUser.ID != id{{- end }} {
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+				"error": "Email is already taken",
+			})
+		}
+	}
+
+	// Update user fields
+	user.Email = req.Email
+	user.FirstName = req.FirstName
+	user.LastName = req.LastName
+
+	if err := models.UpdateUser(user); err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to update user",
+		})
+	}
+
+	// Remove password hash from response
+	user.PasswordHash = ""
+
+	return c.JSON(user)
+}
+
+// DeleteUser handles deleting a user
+func DeleteUser(c *fiber.Ctx) error {
+	{{- if .HasPostgres }}
+	idStr := c.Params("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid user ID",
+		})
+	}
+	{{- end }}
+	{{- if .HasMongo }}
+	idStr := c.Params("id")
+	id, err := primitive.ObjectIDFromHex(idStr)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid user ID",
+		})
+	}
+	{{- end }}
+
+	// Check if user exists
+	_, err = models.GetUserByID(id)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"error": "User not found",
+		})
+	}
+
+	if err := models.DeleteUser(id); err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to delete user",
+		})
+	}
+
+	return c.Status(fiber.StatusNoContent).Send(nil)
+}

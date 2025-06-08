@@ -1,0 +1,251 @@
+package models
+
+import (
+	"time"
+{{- if .HasPostgres }}
+	"{{ .ModulePath }}/internal/database"
+{{- end }}
+{{- if .HasMongo }}
+	"context"
+	"{{ .ModulePath }}/internal/database"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
+{{- end }}
+)
+
+// User represents a user in the system
+type User struct {
+{{- if .HasPostgres }}
+	ID           int       `json:"id" db:"id"`
+	Email        string    `json:"email" db:"email"`
+	PasswordHash string    `json:"-" db:"password_hash"` // "-" excludes from JSON
+	FirstName    string    `json:"first_name" db:"first_name"`
+	LastName     string    `json:"last_name" db:"last_name"`
+	CreatedAt    time.Time `json:"created_at" db:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at" db:"updated_at"`
+{{- else if .HasMongo }}
+	ID           primitive.ObjectID `json:"id" bson:"_id,omitempty"`
+	Email        string             `json:"email" bson:"email"`
+	PasswordHash string             `json:"-" bson:"password_hash"` // "-" excludes from JSON
+	FirstName    string             `json:"first_name" bson:"first_name"`
+	LastName     string             `json:"last_name" bson:"last_name"`
+	CreatedAt    time.Time          `json:"created_at" bson:"created_at"`
+	UpdatedAt    time.Time          `json:"updated_at" bson:"updated_at"`
+{{- end }}
+}
+
+{{- if .HasPostgres }}
+
+// CreateUser creates a new user in the database
+func CreateUser(user *User) error {
+	query := `
+		INSERT INTO users (email, password_hash, first_name, last_name, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING id, created_at, updated_at
+	`
+
+	now := time.Now()
+	err := database.DB.QueryRow(
+		query,
+		user.Email,
+		user.PasswordHash,
+		user.FirstName,
+		user.LastName,
+		now,
+		now,
+	).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
+
+	return err
+}
+
+// GetUserByID retrieves a user by their ID
+func GetUserByID(id int) (*User, error) {
+	user := &User{}
+	query := `
+		SELECT id, email, password_hash, first_name, last_name, created_at, updated_at
+		FROM users WHERE id = $1
+	`
+
+	err := database.DB.Get(user, query, id)
+	if err != nil {
+		return nil, err
+	}
+
+	return user, nil
+}
+
+// GetUserByEmail retrieves a user by their email
+func GetUserByEmail(email string) (*User, error) {
+	user := &User{}
+	query := `
+		SELECT id, email, password_hash, first_name, last_name, created_at, updated_at
+		FROM users WHERE email = $1
+	`
+
+	err := database.DB.Get(user, query, email)
+	if err != nil {
+		return nil, err
+	}
+
+	return user, nil
+}
+
+// GetAllUsers retrieves all users with pagination
+func GetAllUsers(limit, offset int) ([]User, error) {
+	var users []User
+	query := `
+		SELECT id, email, password_hash, first_name, last_name, created_at, updated_at
+		FROM users
+		ORDER BY created_at DESC
+		LIMIT $1 OFFSET $2
+	`
+
+	err := database.DB.Select(&users, query, limit, offset)
+	return users, err
+}
+
+// UpdateUser updates a user's information
+func UpdateUser(user *User) error {
+	query := `
+		UPDATE users
+		SET email = $1, first_name = $2, last_name = $3, updated_at = $4
+		WHERE id = $5
+	`
+
+	user.UpdatedAt = time.Now()
+	_, err := database.DB.Exec(query, user.Email, user.FirstName, user.LastName, user.UpdatedAt, user.ID)
+	return err
+}
+
+// DeleteUser deletes a user by ID
+func DeleteUser(id int) error {
+	query := `DELETE FROM users WHERE id = $1`
+	_, err := database.DB.Exec(query, id)
+	return err
+}
+
+// CountUsers returns the total number of users
+func CountUsers() (int, error) {
+	var count int
+	query := `SELECT COUNT(*) FROM users`
+	err := database.DB.Get(&count, query)
+	return count, err
+}
+
+{{- else if .HasMongo }}
+
+// CreateUser creates a new user in the database
+func CreateUser(user *User) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	user.ID = primitive.NewObjectID()
+	user.CreatedAt = time.Now()
+	user.UpdatedAt = time.Now()
+
+	collection := database.DB.Collection("users")
+	_, err := collection.InsertOne(ctx, user)
+	return err
+}
+
+// GetUserByID retrieves a user by their ID
+func GetUserByID(id primitive.ObjectID) (*User, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var user User
+	collection := database.DB.Collection("users")
+	err := collection.FindOne(ctx, bson.M{"_id": id}).Decode(&user)
+	if err != nil {
+		return nil, err
+	}
+
+	return &user, nil
+}
+
+// GetUserByEmail retrieves a user by their email
+func GetUserByEmail(email string) (*User, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var user User
+	collection := database.DB.Collection("users")
+	err := collection.FindOne(ctx, bson.M{"email": email}).Decode(&user)
+	if err != nil {
+		return nil, err
+	}
+
+	return &user, nil
+}
+
+// GetAllUsers retrieves all users with pagination
+func GetAllUsers(limit, offset int) ([]User, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	var users []User
+	collection := database.DB.Collection("users")
+
+	// Create aggregation pipeline for pagination
+	sortStage := bson.D{{`{{"$sort", bson.D{{"created_at", -1}}}}`}}
+	skipStage := bson.D{{`{{"$skip", offset}}`}}
+	limitStage := bson.D{{`{{"$limit", limit}}`}}
+
+	pipeline := mongo.Pipeline{sortStage, skipStage, limitStage}
+
+	cursor, err := collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	if err := cursor.All(ctx, &users); err != nil {
+		return nil, err
+	}
+
+	return users, nil
+}
+
+// UpdateUser updates a user's information
+func UpdateUser(user *User) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	user.UpdatedAt = time.Now()
+
+	collection := database.DB.Collection("users")
+	update := bson.M{
+		"$set": bson.M{
+			"email":      user.Email,
+			"first_name": user.FirstName,
+			"last_name":  user.LastName,
+			"updated_at": user.UpdatedAt,
+		},
+	}
+
+	_, err := collection.UpdateOne(ctx, bson.M{"_id": user.ID}, update)
+	return err
+}
+
+// DeleteUser deletes a user by ID
+func DeleteUser(id primitive.ObjectID) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	collection := database.DB.Collection("users")
+	_, err := collection.DeleteOne(ctx, bson.M{"_id": id})
+	return err
+}
+
+// CountUsers returns the total number of users
+func CountUsers() (int64, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	collection := database.DB.Collection("users")
+	count, err := collection.CountDocuments(ctx, bson.M{})
+	return count, err
+}
+
+{{- end }}
