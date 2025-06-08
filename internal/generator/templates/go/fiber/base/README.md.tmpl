@@ -95,14 +95,13 @@ The server will start on `http://localhost:8080`
 ## API Endpoints
 
 ### Health Check
-- `GET /health` - Application health status
-- `GET /api` - API information and available endpoints
+- `GET /api/health` - Application health status
 
 {{- if .HasAuth }}
 
 ### Authentication
-- `POST /api/v1/auth/register` - Register a new user
-- `POST /api/v1/auth/login` - User login
+- `POST /api/auth/register` - Register a new user
+- `POST /api/auth/login` - User login
 
 **Register Request:**
 ```json
@@ -141,18 +140,18 @@ The server will start on `http://localhost:8080`
 
 ### User Management
 {{- if .HasAuth }}
-- `GET /api/v1/users/profile` - Get current user profile (requires auth)
-- `POST /api/v1/users` - Create new user (requires auth)
-- `GET /api/v1/users` - List all users with pagination (requires auth)
-- `GET /api/v1/users/:id` - Get user by ID (requires auth)
-- `PUT /api/v1/users/:id` - Update user (requires auth)
-- `DELETE /api/v1/users/:id` - Delete user (requires auth)
+- `GET /api/users/profile` - Get current user profile (requires auth)
+- `POST /api/users` - Create new user (requires auth)
+- `GET /api/users` - List all users with pagination (requires auth)
+- `GET /api/users/:id` - Get user by ID (requires auth)
+- `PUT /api/users/:id` - Update user (requires auth)
+- `DELETE /api/users/:id` - Delete user (requires auth)
 {{- else }}
-- `POST /api/v1/users` - Create new user
-- `GET /api/v1/users` - List all users with pagination
-- `GET /api/v1/users/:id` - Get user by ID
-- `PUT /api/v1/users/:id` - Update user
-- `DELETE /api/v1/users/:id` - Delete user
+- `POST /api/users` - Create new user
+- `GET /api/users` - List all users with pagination
+- `GET /api/users/:id` - Get user by ID
+- `PUT /api/users/:id` - Update user
+- `DELETE /api/users/:id` - Delete user
 {{- end }}
 
 **Pagination Example:**
