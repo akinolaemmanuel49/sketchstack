@@ -1,12 +1,17 @@
 package generator
 
 import (
+	"embed"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"text/template"
 )
+
+//go:embed templates/go/*
+var templateFS embed.FS
 
 // ProjectConfig holds all the configuration options for project generation
 type ProjectConfig struct {
@@ -66,11 +71,11 @@ func Generate(modulePath, projectName, stack string, features map[string]bool) e
 	var baseTemplateDir string
 	switch strings.ToLower(stack) {
 	case "fiber":
-		baseTemplateDir = "internal/generator/templates/go/fiber"
+		baseTemplateDir = "templates/go/fiber"
 	case "gin":
-		baseTemplateDir = "internal/generator/templates/go/gin"
+		baseTemplateDir = "templates/go/gin"
 	default:
-		baseTemplateDir = "internal/generator/templates/go/fiber" // fallback
+		baseTemplateDir = "templates/go/fiber" // fallback
 	}
 
 	fmt.Printf("DEBUG: Using base template directory: %s\n", baseTemplateDir)
@@ -86,7 +91,7 @@ func Generate(modulePath, projectName, stack string, features map[string]bool) e
 	// Process the base template structure first
 	baseDir := filepath.Join(baseTemplateDir, "base")
 	fmt.Printf("DEBUG: Processing base templates from: %s\n", baseDir)
-	if err := processTemplateDir(baseDir, destDir, config); err != nil {
+	if err := processTemplateDirFS(templateFS, baseDir, destDir, config); err != nil {
 		return fmt.Errorf("failed to process base templates: %w", err)
 	}
 
@@ -94,7 +99,7 @@ func Generate(modulePath, projectName, stack string, features map[string]bool) e
 	if config.HasAuth {
 		authDir := filepath.Join(baseTemplateDir, "features", "auth")
 		fmt.Printf("DEBUG: Processing auth templates from: %s\n", authDir)
-		if err := processTemplateDir(authDir, destDir, config); err != nil {
+		if err := processTemplateDirFS(templateFS, authDir, destDir, config); err != nil {
 			return fmt.Errorf("failed to process auth templates: %w", err)
 		}
 	} else {
@@ -104,7 +109,7 @@ func Generate(modulePath, projectName, stack string, features map[string]bool) e
 	if config.HasUser {
 		userDir := filepath.Join(baseTemplateDir, "features", "user")
 		fmt.Printf("DEBUG: Processing user templates from: %s\n", userDir)
-		if err := processTemplateDir(userDir, destDir, config); err != nil {
+		if err := processTemplateDirFS(templateFS, userDir, destDir, config); err != nil {
 			return fmt.Errorf("failed to process user templates: %w", err)
 		}
 	} else {
@@ -115,13 +120,13 @@ func Generate(modulePath, projectName, stack string, features map[string]bool) e
 	if config.HasPostgres {
 		dbDir := filepath.Join(baseTemplateDir, "features", "postgres")
 		fmt.Printf("DEBUG: Processing postgres templates from: %s\n", dbDir)
-		if err := processTemplateDir(dbDir, destDir, config); err != nil {
+		if err := processTemplateDirFS(templateFS, dbDir, destDir, config); err != nil {
 			return fmt.Errorf("failed to process postgres templates: %w", err)
 		}
 	} else if config.HasMongo {
 		dbDir := filepath.Join(baseTemplateDir, "features", "mongo")
 		fmt.Printf("DEBUG: Processing mongo templates from: %s\n", dbDir)
-		if err := processTemplateDir(dbDir, destDir, config); err != nil {
+		if err := processTemplateDirFS(templateFS, dbDir, destDir, config); err != nil {
 			return fmt.Errorf("failed to process mongo templates: %w", err)
 		}
 	} else {
@@ -132,10 +137,11 @@ func Generate(modulePath, projectName, stack string, features map[string]bool) e
 	return nil
 }
 
-// processTemplateDir walks through a template directory and processes all files
-func processTemplateDir(srcDir, destDir string, config *ProjectConfig) error {
+// processTemplateDirFS walks through an embedded template directory and processes all files
+func processTemplateDirFS(fsys embed.FS, srcDir, destDir string, config *ProjectConfig) error {
 	// Check if the source directory exists
-	if _, err := os.Stat(srcDir); os.IsNotExist(err) {
+	_, err := fsys.ReadDir(srcDir)
+	if err != nil {
 		fmt.Printf("DEBUG: Template directory does not exist: %s\n", srcDir)
 		return nil // Skip non-existent feature directories
 	}
@@ -143,7 +149,7 @@ func processTemplateDir(srcDir, destDir string, config *ProjectConfig) error {
 	fmt.Printf("DEBUG: Processing template directory: %s\n", srcDir)
 
 	fileCount := 0
-	return filepath.Walk(srcDir, func(path string, info os.FileInfo, err error) error {
+	return fs.WalkDir(fsys, srcDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return fmt.Errorf("error walking path %s: %w", path, err)
 		}
@@ -157,7 +163,7 @@ func processTemplateDir(srcDir, destDir string, config *ProjectConfig) error {
 		destPath := filepath.Join(destDir, relPath)
 
 		// Create directories as needed
-		if info.IsDir() {
+		if d.IsDir() {
 			fmt.Printf("DEBUG: Creating directory: %s\n", destPath)
 			return os.MkdirAll(destPath, 0o755)
 		}
@@ -165,18 +171,24 @@ func processTemplateDir(srcDir, destDir string, config *ProjectConfig) error {
 		fileCount++
 		fmt.Printf("DEBUG: Processing file %d: %s -> %s\n", fileCount, path, destPath)
 
+		// Read the file from embedded FS
+		content, err := fsys.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("failed to read embedded file %s: %w", path, err)
+		}
+
 		// Process template files (.tmpl extension)
 		if strings.HasSuffix(path, ".tmpl") {
-			return processTemplateFile(path, destPath, config)
+			return processTemplateContent(path, destPath, content, config)
 		}
 
 		// Copy non-template files directly (e.g., static assets)
-		return copyFile(path, destPath)
+		return writeFile(destPath, content)
 	})
 }
 
-// processTemplateFile handles individual template file processing
-func processTemplateFile(srcPath, destPath string, config *ProjectConfig) error {
+// processTemplateContent handles template content processing
+func processTemplateContent(srcPath, destPath string, content []byte, config *ProjectConfig) error {
 	fmt.Printf("DEBUG: Processing template file: %s\n", srcPath)
 
 	// Remove .tmpl extension from destination filename
@@ -203,8 +215,8 @@ func processTemplateFile(srcPath, destPath string, config *ProjectConfig) error 
 		},
 	}
 
-	// Parse the template file with custom functions
-	tmpl, err := template.New(filepath.Base(srcPath)).Funcs(funcMap).ParseFiles(srcPath)
+	// Parse the template with custom functions
+	tmpl, err := template.New(filepath.Base(srcPath)).Funcs(funcMap).Parse(string(content))
 	if err != nil {
 		return fmt.Errorf("failed to parse template %s: %w", srcPath, err)
 	}
@@ -230,32 +242,19 @@ func processTemplateFile(srcPath, destPath string, config *ProjectConfig) error 
 	return nil
 }
 
-// copyFile copies a non-template file directly
-func copyFile(srcPath, destPath string) error {
-	fmt.Printf("DEBUG: Copying static file: %s -> %s\n", srcPath, destPath)
-
-	srcFile, err := os.Open(srcPath)
-	if err != nil {
-		return fmt.Errorf("failed to open source file %s: %w", srcPath, err)
-	}
-	defer srcFile.Close()
+// writeFile writes content to a file
+func writeFile(destPath string, content []byte) error {
+	fmt.Printf("DEBUG: Writing static file: %s\n", destPath)
 
 	// Create destination directory if it doesn't exist
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 		return fmt.Errorf("failed to create directory for %s: %w", destPath, err)
 	}
 
-	destFile, err := os.Create(destPath)
-	if err != nil {
-		return fmt.Errorf("failed to create destination file %s: %w", destPath, err)
-	}
-	defer destFile.Close()
-
-	_, err = destFile.ReadFrom(srcFile)
-	if err != nil {
-		return fmt.Errorf("failed to copy file contents: %w", err)
+	if err := os.WriteFile(destPath, content, 0o644); err != nil {
+		return fmt.Errorf("failed to write file %s: %w", destPath, err)
 	}
 
-	fmt.Printf("DEBUG: Successfully copied: %s\n", destPath)
+	fmt.Printf("DEBUG: Successfully wrote: %s\n", destPath)
 	return nil
 }
