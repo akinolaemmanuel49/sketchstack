@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"time"
-
 	"github.com/akinolaemmanuel49/sketchstack/internal/generator"
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -85,6 +83,10 @@ func NewModel() Model {
 	}
 }
 
+type generationResultMsg struct {
+	err error
+}
+
 // Init is the Bubble Tea init function
 func (m Model) Init() tea.Cmd {
 	return textinput.Blink
@@ -93,6 +95,11 @@ func (m Model) Init() tea.Cmd {
 // Update handles key presses and state transitions
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case generationResultMsg:
+		m.step = stepDone
+		m.err = msg.err
+		return m, nil
+
 	case string:
 		if msg == "generation-done" && m.step == stepGenerating {
 			m.step = stepDone
@@ -133,18 +140,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.step = stepGenerating
 				// Pass all the collected data to the generator
 				// Now includes stack selection and feature flags
-				go func() {
-					err := generator.Generate(m.module, m.project, m.stack, m.features)
-					if err != nil {
-						// Handle error - you might want to add error handling to your model
-						// For now, we'll just log it or add it to the model's err field
-						m.err = err
-					}
-				}()
-
 				// Return a command that will trigger completion after some time
-				return m, tea.Tick(time.Second*2, func(t time.Time) tea.Msg {
-					return "generation-done"
+				return m, tea.Cmd(func() tea.Msg {
+					err := generator.Generate(m.module, m.project, m.stack, m.features)
+					return generationResultMsg{err: err}
 				})
 			}
 		}

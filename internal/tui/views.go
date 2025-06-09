@@ -23,7 +23,7 @@ func (m Model) View() string {
 	case stepGenerating:
 		return generatingView()
 	case stepDone:
-		return doneView()
+		return doneView(m)
 	default:
 		return "\nUnknown step. Press q to quit."
 	}
@@ -102,7 +102,23 @@ func generatingView() string {
 	return style.Render("\nGenerating project structure...\n")
 }
 
-func doneView() string {
-	style := lipgloss.NewStyle().Margin(1, 2).Bold(true).Foreground(lipgloss.Color("34"))
-	return style.Render("✅ Project generated successfully!\nPress q to exit.")
+func doneView(m Model) string {
+	successStyle := lipgloss.NewStyle().
+		Margin(1, 2).
+		Bold(true).
+		Foreground(lipgloss.Color("34")) // Green-blue
+
+	errorStyle := lipgloss.NewStyle().
+		Margin(1, 2).
+		Bold(true).
+		Foreground(lipgloss.Color("9")) // Bright red
+
+	if m.err != nil {
+		out := "❌ Project generation failed: "
+		out += m.err.Error()
+		out += ".\nPress q to exit."
+		return errorStyle.Render(out)
+	}
+
+	return successStyle.Render("✅ Project generated successfully!\nPress q to exit.")
 }

@@ -55,17 +55,10 @@ func NewProjectConfig(modulePath, projectName, stack string, features map[string
 func Generate(modulePath, projectName, stack string, features map[string]bool) error {
 	config := NewProjectConfig(modulePath, projectName, stack, features)
 
-	// DEBUG: Print configuration
-	fmt.Printf("DEBUG: Generating project with config:\n")
-	fmt.Printf("  ProjectName: %s\n", config.ProjectName)
-	fmt.Printf("  ModulePath: %s\n", config.ModulePath)
-	fmt.Printf("  Stack: %s\n", config.Stack)
-	fmt.Printf("  Features: %+v\n", config.Features)
-	fmt.Printf("  HasAuth: %t\n", config.HasAuth)
-	fmt.Printf("  HasUser: %t\n", config.HasUser)
-	fmt.Printf("  HasPostgres: %t\n", config.HasPostgres)
-	fmt.Printf("  HasMongo: %t\n", config.HasMongo)
-	fmt.Printf("  HasDB: %t\n", config.HasDB)
+	// Check if directory already exists
+	if _, err := os.Stat(config.ProjectName); err == nil {
+		return fmt.Errorf("directory %s already exists", config.ProjectName)
+	}
 
 	// Determine the base template directory based on selected stack
 	var baseTemplateDir string
@@ -78,19 +71,14 @@ func Generate(modulePath, projectName, stack string, features map[string]bool) e
 		baseTemplateDir = "templates/go/fiber" // fallback
 	}
 
-	fmt.Printf("DEBUG: Using base template directory: %s\n", baseTemplateDir)
-
 	// Create the destination directory
 	destDir := config.ProjectName
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return fmt.Errorf("failed to create destination directory: %w", err)
 	}
 
-	fmt.Printf("DEBUG: Created destination directory: %s\n", destDir)
-
 	// Process the base template structure first
 	baseDir := filepath.Join(baseTemplateDir, "base")
-	fmt.Printf("DEBUG: Processing base templates from: %s\n", baseDir)
 	if err := processTemplateDirFS(templateFS, baseDir, destDir, config); err != nil {
 		return fmt.Errorf("failed to process base templates: %w", err)
 	}
@@ -98,42 +86,31 @@ func Generate(modulePath, projectName, stack string, features map[string]bool) e
 	// Conditionally process feature-specific templates
 	if config.HasAuth {
 		authDir := filepath.Join(baseTemplateDir, "features", "auth")
-		fmt.Printf("DEBUG: Processing auth templates from: %s\n", authDir)
 		if err := processTemplateDirFS(templateFS, authDir, destDir, config); err != nil {
 			return fmt.Errorf("failed to process auth templates: %w", err)
 		}
-	} else {
-		fmt.Printf("DEBUG: Skipping auth templates (HasAuth=false)\n")
 	}
 
 	if config.HasUser {
 		userDir := filepath.Join(baseTemplateDir, "features", "user")
-		fmt.Printf("DEBUG: Processing user templates from: %s\n", userDir)
 		if err := processTemplateDirFS(templateFS, userDir, destDir, config); err != nil {
 			return fmt.Errorf("failed to process user templates: %w", err)
 		}
-	} else {
-		fmt.Printf("DEBUG: Skipping user templates (HasUser=false)\n")
 	}
 
 	// Handle database-specific templates
 	if config.HasPostgres {
 		dbDir := filepath.Join(baseTemplateDir, "features", "postgres")
-		fmt.Printf("DEBUG: Processing postgres templates from: %s\n", dbDir)
 		if err := processTemplateDirFS(templateFS, dbDir, destDir, config); err != nil {
 			return fmt.Errorf("failed to process postgres templates: %w", err)
 		}
 	} else if config.HasMongo {
 		dbDir := filepath.Join(baseTemplateDir, "features", "mongo")
-		fmt.Printf("DEBUG: Processing mongo templates from: %s\n", dbDir)
 		if err := processTemplateDirFS(templateFS, dbDir, destDir, config); err != nil {
 			return fmt.Errorf("failed to process mongo templates: %w", err)
 		}
-	} else {
-		fmt.Printf("DEBUG: Skipping database templates (no DB selected)\n")
 	}
 
-	fmt.Printf("DEBUG: Project generation completed successfully\n")
 	return nil
 }
 
@@ -142,11 +119,8 @@ func processTemplateDirFS(fsys embed.FS, srcDir, destDir string, config *Project
 	// Check if the source directory exists
 	_, err := fsys.ReadDir(srcDir)
 	if err != nil {
-		fmt.Printf("DEBUG: Template directory does not exist: %s\n", srcDir)
 		return nil // Skip non-existent feature directories
 	}
-
-	fmt.Printf("DEBUG: Processing template directory: %s\n", srcDir)
 
 	fileCount := 0
 	return fs.WalkDir(fsys, srcDir, func(path string, d fs.DirEntry, err error) error {
@@ -164,12 +138,10 @@ func processTemplateDirFS(fsys embed.FS, srcDir, destDir string, config *Project
 
 		// Create directories as needed
 		if d.IsDir() {
-			fmt.Printf("DEBUG: Creating directory: %s\n", destPath)
 			return os.MkdirAll(destPath, 0o755)
 		}
 
 		fileCount++
-		fmt.Printf("DEBUG: Processing file %d: %s -> %s\n", fileCount, path, destPath)
 
 		// Read the file from embedded FS
 		content, err := fsys.ReadFile(path)
@@ -189,14 +161,11 @@ func processTemplateDirFS(fsys embed.FS, srcDir, destDir string, config *Project
 
 // processTemplateContent handles template content processing
 func processTemplateContent(srcPath, destPath string, content []byte, config *ProjectConfig) error {
-	fmt.Printf("DEBUG: Processing template file: %s\n", srcPath)
 
 	// Remove .tmpl extension from destination filename
 	if strings.HasSuffix(destPath, ".tmpl") {
 		destPath = destPath[:len(destPath)-5]
 	}
-
-	fmt.Printf("DEBUG: Template output path: %s\n", destPath)
 
 	// Create custom template functions for more complex logic
 	funcMap := template.FuncMap{
@@ -238,14 +207,11 @@ func processTemplateContent(srcPath, destPath string, content []byte, config *Pr
 		return fmt.Errorf("failed to execute template %s: %w", srcPath, err)
 	}
 
-	fmt.Printf("DEBUG: Successfully generated: %s\n", destPath)
 	return nil
 }
 
 // writeFile writes content to a file
 func writeFile(destPath string, content []byte) error {
-	fmt.Printf("DEBUG: Writing static file: %s\n", destPath)
-
 	// Create destination directory if it doesn't exist
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 		return fmt.Errorf("failed to create directory for %s: %w", destPath, err)
@@ -255,6 +221,5 @@ func writeFile(destPath string, content []byte) error {
 		return fmt.Errorf("failed to write file %s: %w", destPath, err)
 	}
 
-	fmt.Printf("DEBUG: Successfully wrote: %s\n", destPath)
 	return nil
 }
