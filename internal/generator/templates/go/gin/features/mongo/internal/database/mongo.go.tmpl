@@ -1,0 +1,103 @@
+package database
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"time"
+
+	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
+)
+
+var DB *mongo.Database
+var Client *mongo.Client
+
+// Config holds database configuration
+type Config struct {
+	URI      string
+	Database string
+}
+
+// Connect establishes a connection to MongoDB database
+func Connect() error {
+	config := Config{
+		URI:      getEnv("MONGO_URI", "mongodb://localhost:27017"),
+		Database: getEnv("MONGO_DATABASE", "{{ .ProjectName }}"),
+	}
+
+	// Set client options
+	clientOptions := options.Client().ApplyURI(config.URI)
+
+	// Set connection timeout
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// Connect to MongoDB
+	var err error
+	Client, err = mongo.Connect(ctx, clientOptions)
+	if err != nil {
+		return fmt.Errorf("failed to connect to MongoDB: %w", err)
+	}
+
+	// Test the connection
+	if err := Client.Ping(ctx, nil); err != nil {
+		return fmt.Errorf("failed to ping MongoDB: %w", err)
+	}
+
+	// Get database handle
+	DB = Client.Database(config.Database)
+
+	log.Println("✅ Connected to MongoDB database")
+
+	{{- if .HasUser }}
+	// Create indexes
+	if err := createIndexes(); err != nil {
+		return fmt.Errorf("failed to create indexes: %w", err)
+	}
+	{{- end }}
+
+	return nil
+}
+
+// Close closes the database connection
+func Close() error {
+	if Client != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return Client.Disconnect(ctx)
+	}
+	return nil
+}
+
+{{- if .HasUser }}
+// createIndexes creates necessary database indexes
+func createIndexes() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Create unique index on email field for users collection
+	usersCollection := DB.Collection("users")
+	indexModel := mongo.IndexModel{
+		Keys:    map[string]int{"email": 1},
+		Options: options.Index().SetUnique(true),
+	}
+
+	_, err := usersCollection.Indexes().CreateOne(ctx, indexModel)
+	if err != nil {
+		return fmt.Errorf("failed to create users email index: %w", err)
+	}
+
+	log.Println("✅ Database indexes created")
+	return nil
+}
+{{- end }}
+
+// getEnv gets environment variable with fallback
+func getEnv(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}

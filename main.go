@@ -3,7 +3,9 @@ Copyright © 2025 AKINOLA ABIODUN E. <akinolaemmanuel49@gmail.com>
 */
 package main
 
-import "github.com/akinolaemmanuel49/sketchstack/cmd"
+import (
+	"github.com/akinolaemmanuel49/sketchstack/cmd"
+)
 
 func main() {
 	cmd.Execute()

@@ -1,0 +1,299 @@
+package handlers
+
+import (
+	"net/http"
+	"strconv"
+
+	{{- if .HasMongo }}
+	"go.mongodb.org/mongo-driver/bson/primitive"
+	{{- end }}
+
+	"{{ .ModulePath }}/internal/models"
+	"github.com/gin-gonic/gin"
+)
+
+// CreateUserRequest represents the create user request payload
+type CreateUserRequest struct {
+	Email     string `json:"email" binding:"required,email"`
+	{{- if not .HasAuth }}
+	Password  string `json:"password" binding:"required,min=6"`
+	{{- end }}
+	FirstName string `json:"first_name,omitempty"`
+	LastName  string `json:"last_name,omitempty"`
+}
+
+// UpdateUserRequest represents the update user request payload
+type UpdateUserRequest struct {
+	Email     string `json:"email" binding:"required,email"`
+	FirstName string `json:"first_name,omitempty"`
+	LastName  string `json:"last_name,omitempty"`
+}
+
+// UsersResponse represents paginated users response
+type UsersResponse struct {
+	Users []models.User `json:"users"`
+	Total {{ if .HasPostgres }}int{{ else }}int64{{ end }} `json:"total"`
+	Page  int           `json:"page"`
+	Limit int           `json:"limit"`
+}
+
+// CreateUser handles user creation
+func CreateUser(c *gin.Context) {
+	var req CreateUserRequest
+
+	// Gin's ShouldBindJSON handles validation tags automatically
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid request body",
+		})
+		return
+	}
+
+	// Check if user already exists
+	existingUser, _ := models.GetUserByEmail(req.Email)
+	if existingUser != nil {
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "User with this email already exists",
+		})
+		return
+	}
+
+	{{- if not .HasAuth }}
+	// Hash password when auth is disabled
+	hashedPassword, err := utils.HashPassword(req.Password)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid password",
+		})
+		return
+	}
+	{{- end }}
+
+	// Create user instance
+	user := &models.User{
+		Email:     req.Email,
+		{{- if not .HasAuth }}
+		PasswordHash: hashedPassword,
+		{{- end }}
+		FirstName: req.FirstName,
+		LastName:  req.LastName,
+	}
+
+	if err := models.CreateUser(user); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to create user",
+		})
+		return
+	}
+
+	// Remove password hash from response for security
+	user.PasswordHash = ""
+
+	c.JSON(http.StatusCreated, user)
+}
+
+// GetUsers handles fetching all users with pagination
+func GetUsers(c *gin.Context) {
+	// Parse pagination parameters from query strings
+	// DefaultQuery provides default values if params are missing
+	pageStr := c.DefaultQuery("page", "1")
+	limitStr := c.DefaultQuery("limit", "10")
+
+	page, err := strconv.Atoi(pageStr)
+	if err != nil || page < 1 {
+		page = 1
+	}
+
+	limit, err := strconv.Atoi(limitStr)
+	if err != nil || limit < 1 || limit > 100 {
+		limit = 10
+	}
+
+	offset := (page - 1) * limit
+
+	// Get users from database with pagination
+	users, err := models.GetAllUsers(limit, offset)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to fetch users",
+		})
+		return
+	}
+
+	// Get total count for pagination metadata
+	total, err := models.CountUsers()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to count users",
+		})
+		return
+	}
+
+	// Remove password hashes from all users in response
+	for i := range users {
+		users[i].PasswordHash = ""
+	}
+
+	response := UsersResponse{
+		Users: users,
+		Total: total,
+		Page:  page,
+		Limit: limit,
+	}
+
+	c.JSON(http.StatusOK, response)
+}
+
+// GetUser handles fetching a single user by ID
+func GetUser(c *gin.Context) {
+	// Get ID from URL parameter - Param instead of Params
+	idStr := c.Param("id")
+
+	{{- if .HasPostgres }}
+	// For PostgreSQL, ID is an integer
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid user ID",
+		})
+		return
+	}
+	{{- end }}
+	{{- if .HasMongo }}
+	// For MongoDB, ID is ObjectID
+	id, err := primitive.ObjectIDFromHex(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid user ID",
+		})
+		return
+	}
+	{{- end }}
+
+	user, err := models.GetUserByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"error": "User not found",
+		})
+		return
+	}
+
+	// Remove password hash from response
+	user.PasswordHash = ""
+
+	c.JSON(http.StatusOK, user)
+}
+
+// UpdateUser handles updating a user
+func UpdateUser(c *gin.Context) {
+	// Parse user ID from URL parameter
+	idStr := c.Param("id")
+
+	{{- if .HasPostgres }}
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid user ID",
+		})
+		return
+	}
+	{{- end }}
+	{{- if .HasMongo }}
+	id, err := primitive.ObjectIDFromHex(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid user ID",
+		})
+		return
+	}
+	{{- end }}
+
+	var req UpdateUserRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid request body",
+		})
+		return
+	}
+
+	// Get existing user to update
+	user, err := models.GetUserByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"error": "User not found",
+		})
+		return
+	}
+
+	// Check if email is being changed and if it's already taken by another user
+	if req.Email != user.Email {
+		existingUser, _ := models.GetUserByEmail(req.Email)
+		if existingUser != nil && {{- if .HasPostgres }}existingUser.ID != id{{- else }}existingUser.ID != id{{- end }} {
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "Email is already taken",
+			})
+			return
+		}
+	}
+
+	// Update user fields
+	user.Email = req.Email
+	user.FirstName = req.FirstName
+	user.LastName = req.LastName
+
+	if err := models.UpdateUser(user); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to update user",
+		})
+		return
+	}
+
+	// Remove password hash from response
+	user.PasswordHash = ""
+
+	c.JSON(http.StatusOK, user)
+}
+
+// DeleteUser handles deleting a user
+func DeleteUser(c *gin.Context) {
+	// Parse user ID from URL parameter
+	idStr := c.Param("id")
+
+	{{- if .HasPostgres }}
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid user ID",
+		})
+		return
+	}
+	{{- end }}
+	{{- if .HasMongo }}
+	id, err := primitive.ObjectIDFromHex(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid user ID",
+		})
+		return
+	}
+	{{- end }}
+
+	// Check if user exists before attempting to delete
+	_, err = models.GetUserByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"error": "User not found",
+		})
+		return
+	}
+
+	if err := models.DeleteUser(id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to delete user",
+		})
+		return
+	}
+
+	// Return 204 No Content for successful deletion
+	c.Status(http.StatusNoContent)
+}

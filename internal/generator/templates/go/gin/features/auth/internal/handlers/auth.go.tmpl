@@ -1,0 +1,200 @@
+package handlers
+
+import (
+	"net/http"
+
+	"{{ .ModulePath }}/internal/models"
+	"{{ .ModulePath }}/internal/utils"
+	"github.com/gin-gonic/gin"
+	"go.mongodb.org/mongo-driver/bson/primitive"
+)
+
+// LoginRequest represents the login request payload
+// Same struct as Fiber version - validation tags work with gin binding
+type LoginRequest struct {
+	Email    string `json:"email" binding:"required,email"`
+	Password string `json:"password" binding:"required,min=6"`
+}
+
+// RegisterRequest represents the registration request payload
+type RegisterRequest struct {
+	Email     string `json:"email" binding:"required,email"`
+	Password  string `json:"password" binding:"required,min=6"`
+	FirstName string `json:"first_name,omitempty"`
+	LastName  string `json:"last_name,omitempty"`
+}
+
+// LoginResponse represents the login response
+type LoginResponse struct {
+	Token string      `json:"token"`
+	User  models.User `json:"user"`
+}
+
+// Login handles user authentication
+// Key change: gin.Context instead of fiber.Ctx, different error handling
+func Login(c *gin.Context) {
+	var req LoginRequest
+
+	// ShouldBindJSON instead of BodyParser - handles validation automatically
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid request body",
+		})
+		return // Just return, no error value needed
+	}
+
+	// Find user by email - same business logic
+	user, err := models.GetUserByEmail(req.Email)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "Invalid credentials",
+		})
+		return
+	}
+
+	// Check password - same logic
+	if err := utils.CheckPassword(user.PasswordHash, req.Password); err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "Invalid credentials",
+		})
+		return
+	}
+
+	// Generate JWT token
+	{{- if .HasMongo }}
+	userID := user.ID.Hex()
+	{{- end }}
+	token, err := utils.GenerateJWT(userID, user.Email)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to generate token",
+		})
+		return
+	}
+
+	// Return response - same response structure
+	response := LoginResponse{
+		Token: token,
+		User:  *user,
+	}
+
+	// Remove password hash from response for security
+	response.User.PasswordHash = ""
+
+	c.JSON(http.StatusOK, response)
+}
+
+// Register handles user registration
+func Register(c *gin.Context) {
+	var req RegisterRequest
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid request body",
+		})
+		return
+	}
+
+	// Check if user already exists - same business logic
+	existingUser, _ := models.GetUserByEmail(req.Email)
+	if existingUser != nil {
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "User with this email already exists",
+		})
+		return
+	}
+
+	// Hash password
+	hashedPassword, err := utils.HashPassword(req.Password)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid password",
+		})
+		return
+	}
+
+	// Create user - same model usage
+	user := &models.User{
+		Email:        req.Email,
+		PasswordHash: hashedPassword,
+		FirstName:    req.FirstName,
+		LastName:     req.LastName,
+	}
+
+	if err := models.CreateUser(user); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to create user",
+		})
+		return
+	}
+
+	// Generate JWT token for immediate login
+	{{- if .HasMongo }}
+	userID := user.ID.Hex()
+	{{- end }}
+	token, err := utils.GenerateJWT(userID, user.Email)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to generate token",
+		})
+		return
+	}
+
+	// Return response with 201 Created status
+	response := LoginResponse{
+		Token: token,
+		User:  *user,
+	}
+
+	// Remove password hash from response
+	response.User.PasswordHash = ""
+
+	c.JSON(http.StatusCreated, response)
+}
+
+// GetProfile returns the current user's profile
+// Requires authentication middleware to set userID in context
+func GetProfile(c *gin.Context) {
+	// Get user ID from context (set by auth middleware)
+	// Must use Get instead of Locals, and type assert
+	userIDValue, exists := c.Get("userID")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "Unauthorized",
+		})
+		return
+	}
+
+	// Type assertion to string
+	userIDStr, ok := userIDValue.(string)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "Invalid user context",
+		})
+		return
+	}
+
+	// Get user from database
+	{{- if .HasMongo }}
+	userID, err := primitive.ObjectIDFromHex(userIDStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid user id",
+		})
+		return
+	}
+	{{- end }}
+
+	user, err := models.GetUserByID(userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"error": "User not found",
+		})
+		return
+	}
+
+	// Remove password hash from response
+	user.PasswordHash = ""
+
+	c.JSON(http.StatusOK, user)
+}

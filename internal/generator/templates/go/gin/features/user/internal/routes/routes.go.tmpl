@@ -1,0 +1,62 @@
+package routes
+
+import (
+	"{{ .ModulePath }}/internal/handlers"
+	{{- if .HasAuth }}
+	"{{ .ModulePath }}/internal/middleware"
+	{{- end }}
+	"github.com/gin-gonic/gin"
+)
+
+// SetupAuthRoutes configures authentication routes
+// Key difference: Uses gin.RouterGroup instead of fiber.Group
+func SetupAuthRoutes(router *gin.Engine) {
+	// Create API group - same concept as Fiber
+	api := router.Group("/api")
+
+	// Auth routes (public) - no middleware needed
+	auth := api.Group("/auth")
+	{
+		// POST endpoints for login and registration
+		auth.POST("/login", handlers.Login)
+		auth.POST("/register", handlers.Register)
+
+		// Protected route - requires authentication middleware
+		auth.GET("/profile", middleware.AuthMiddleware(), handlers.GetProfile)
+	}
+}
+
+// SetupRoutes configures all application routes
+// This is the main route setup function
+func SetupRoutes(router *gin.Engine) {
+	// Create API group for all routes
+	api := router.Group("/api")
+
+	{{- if .HasAuth }}
+	// Authentication routes (public)
+	auth := api.Group("/auth")
+	{
+		auth.POST("/login", handlers.Login)
+		auth.POST("/register", handlers.Register)
+		// Profile route requires authentication
+		auth.GET("/profile", middleware.AuthMiddleware(), handlers.GetProfile)
+	}
+	{{- end }}
+
+	{{- if .HasUser }}
+	// User management routes
+	users := api.Group("/users")
+	{{- if .HasAuth }}
+	// Apply authentication middleware to all user routes
+	users.Use(middleware.AuthMiddleware())
+	{{- end }}
+	{
+		// CRUD operations for users
+		users.POST("/", handlers.CreateUser)     // Create user
+		users.GET("/", handlers.GetUsers)        // Get all users (paginated)
+		users.GET("/:id", handlers.GetUser)      // Get single user by ID
+		users.PUT("/:id", handlers.UpdateUser)   // Update user by ID
+		users.DELETE("/:id", handlers.DeleteUser) // Delete user by ID
+	}
+	{{- end }}
+}
