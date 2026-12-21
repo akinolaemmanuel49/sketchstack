@@ -1,136 +1,81 @@
 # 🧪 SketchStack
 
-**SketchStack** is a CLI tool for scaffolding Go web backend projects using popular frameworks like **Fiber** and **Gin**. It helps developers rapidly generate structured, modular codebases with pluggable features like authentication, user management, and database integration.
+**SketchStack** is a multi-language CLI and Web UI tool for scaffolding modular backend projects across **Go**, **Python**, and **TypeScript**, complete with feature lifecycle management (`add` / `remove`), Docker support, and one-command GitHub publishing.
 
 ---
 
-## ✨ Features
+## ✨ Supported Stacks
 
-### ✅ Available
+- **Go**: `fiber`, `gin`, `echo`, `chi`, `nethttp` (Go 1.22+ stdlib)
+  - PostgreSQL: `sqlx`, `pgx`, `gorm`
+  - MongoDB: `mongo-driver` (v2)
+- **Python 3.12+** (`pyproject.toml` + `requirements.txt`, `ruff` & `mypy` strict config):
+  - `fastapi` (Pydantic v2 + `pydantic-settings`, `async`/`sync`, `sqlalchemy`, `psycopg`, `motor`, `pymongo`, `beanie`)
+  - `flask` (conditional `Pydantic v2` or typed `dataclasses`, `sync`/`async`, `sqlalchemy`, `psycopg`, `pymongo`, `motor`)
+  - `django` (minimal deps out of the box, optional `DRF` toggle, `sync`/`async`, `django-orm`, `pymongo`)
+- **TypeScript / Node.js**: `nestjs`, `express`, `fastify`, `hono`
+  - PostgreSQL: `prisma`, `drizzle`, `typeorm`
+  - MongoDB: `mongoose`, `mongodb`
 
-- `sketchstack init` – interactively scaffold a new Go project with your choice of framework.
-- Built-in templates for:
-  - [x] Fiber
-  - [x] Gin
-- Modular features (opt-in):
-  - Auth (JWT + password hashing)
-  - User CRUD
-  - MongoDB or PostgreSQL support
-
-### 🧭 Planned
-
-- `sketchstack add <resource>` to generate full CRUD routes and models.
-
----
-
-## ⚙️ Installation
-
-```bash
-go install github.com/akinolaemmanuel49/sketchstack@latest
-```
-
-Or clone the repo and build manually:
-
-```bash
-git clone https://github.com/akinolaemmanuel49/sketchstack.git
-cd sketchstack
-go build -o sketchstack main.go
-```
+### Pluggable Features
+- `user` — User model, CRUD handlers, and REST endpoints (with in-memory fallback when no DB is selected)
+- `auth` — JWT authentication, password hashing, and auth middleware (depends on `user`)
+- `docker` — `Dockerfile` and `docker-compose.yml` (with PostgreSQL or MongoDB service)
 
 ---
 
-## 🚀 Usage
+## 🚀 CLI Usage
 
-To generate a new project:
-
+### Interactive or Non-Interactive Scaffolding
 ```bash
+# Interactive TUI wizard
 sketchstack init
+
+# Non-interactive flags
+sketchstack init \
+  --lang python --framework fastapi --name myapi \
+  --db postgres --driver sqlalchemy --async \
+  --auth --user --docker --git --branch main
 ```
 
-Follow the interactive prompts to:
-
-- Choose a framework (Gin or Fiber)
-- Select optional features (auth, user, database)
-- Set a project name and path
-
----
-
-## 🗂️ Template Directory Structure
-
-SketchStack templates are organized under:
-
-```
-internal/generator/templates/go/
+### List Available Stacks
+```bash
+sketchstack list
 ```
 
-Each framework (Fiber, Gin) has its own `base` project and pluggable `features`:
+### Manage Features After Creation (`.sketchstack.json`)
+Every generated project includes a `.sketchstack.json` manifest tracking enabled features and file checksums:
+```bash
+# Add a feature to an existing project
+sketchstack add docker --dir ./myapi
+sketchstack add auth --dir ./myapi
 
-```
-templates/
-└── go/
-    ├── fiber/
-    │   ├── base/
-    │   └── features/
-    │       ├── auth/
-    │       ├── mongo/
-    │       ├── postgres/
-    │       └── user/
-    └── gin/
-        ├── base/
-        └── features/
-            ├── auth/
-            ├── mongo/
-            ├── postgres/
-            └── user/
+# Remove a feature (warns on dependents and requires confirmation or --force)
+sketchstack remove user --dir ./myapi --force
 ```
 
-Each feature typically includes:
-
-- `handlers/` for business logic
-- `routes/` for HTTP routing
-- `middleware/` for things like auth
-- `models/` for data schemas
-- `utils/` for reusable helpers (e.g., JWT, password hashing)
-
-Templates use the `.tmpl` suffix and are parsed and rendered when generating projects.
-
----
-
-## 🧪 Example of a Generated Project
-
-A typical generated project (excluding temporary files and scripts) looks like:
-
-```
-.
-├── go.mod
-├── go.sum
-├── internal/
-│   ├── database/
-│   ├── handlers/
-│   ├── middleware/
-│   ├── models/
-│   ├── routes/
-│   └── utils/
-├── main.go
-├── README.md
+### Publish to GitHub
+```bash
+# Initialize git on branch 'main' and create+push a GitHub repo (via GITHUB_TOKEN or gh CLI)
+sketchstack publish --dir ./myapi --repo myapi --visibility private --branch main
 ```
 
 ---
 
-## 👨‍💻 Contributing
+## 🌐 Web UI
 
-Got a new template idea? Want to improve the CLI? Contributions are welcome!
+Start the Go API server and the Vite + React + TypeScript frontend:
 
-- Fork the repo
-- Add your feature
-- Open a pull request
+```bash
+# Terminal 1: Start Go API server
+go run main.go serve --port 8080
 
-<!-- --- -->
+# Terminal 2: Start Vite Web UI
+cd web && npm install && npm run dev
+```
 
-<!-- ## 📄 License
-
-MIT License © 2025 \Akinola Abiodun E.
-
---- -->
-
-Built with ❤️ to speed up Go backend development.
+Or serve a production build directly from Go:
+```bash
+cd web && npm run build
+cd .. && go run main.go serve --port 8080 --static ./web/dist
+```
