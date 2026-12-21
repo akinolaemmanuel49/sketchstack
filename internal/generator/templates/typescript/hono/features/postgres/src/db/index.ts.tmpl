@@ -1,0 +1,87 @@
+{{- if eq .Driver "prisma" }}
+import { PrismaClient } from "@prisma/client";
+
+export const prisma = new PrismaClient();
+
+export async function connectDB(): Promise<void> {
+  await prisma.$connect();
+}
+
+export async function closeDB(): Promise<void> {
+  await prisma.$disconnect();
+}
+{{- else if eq .Driver "drizzle" }}
+import { drizzle } from "drizzle-orm/node-postgres";
+import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { Pool } from "pg";
+
+export const usersTable = pgTable("users", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull().default(""),
+  firstName: text("first_name").notNull().default(""),
+  lastName: text("last_name").notNull().default(""),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL ?? "postgresql://postgres:password@localhost:5432/{{ .PackageName }}",
+});
+
+export const db = drizzle(pool, { schema: { usersTable } });
+
+export async function connectDB(): Promise<void> {
+  await pool.query("SELECT 1");
+}
+
+export async function closeDB(): Promise<void> {
+  await pool.end();
+}
+{{- else }}
+import "reflect-metadata";
+import { Column, CreateDateColumn, DataSource, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from "typeorm";
+
+@Entity("users")
+export class UserEntity {
+  @PrimaryGeneratedColumn("uuid")
+  id!: string;
+
+  @Column({ unique: true })
+  email!: string;
+
+  @Column({ default: "" })
+  passwordHash!: string;
+
+  @Column({ default: "" })
+  firstName!: string;
+
+  @Column({ default: "" })
+  lastName!: string;
+
+  @CreateDateColumn()
+  createdAt!: Date;
+
+  @UpdateDateColumn()
+  updatedAt!: Date;
+}
+
+export const AppDataSource = new DataSource({
+  type: "postgres",
+  url: process.env.DATABASE_URL ?? "postgresql://postgres:password@localhost:5432/{{ .PackageName }}",
+  synchronize: true,
+  entities: [UserEntity],
+});
+
+export async function connectDB(): Promise<void> {
+  if (!AppDataSource.isInitialized) {
+    await AppDataSource.initialize();
+  }
+}
+
+export async function closeDB(): Promise<void> {
+  if (AppDataSource.isInitialized) {
+    await AppDataSource.destroy();
+  }
+}
+{{- end }}

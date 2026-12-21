@@ -1,0 +1,35 @@
+import { Body, Controller, Post } from "@nestjs/common";
+import { IsEmail, IsOptional, IsString, MinLength } from "class-validator";
+import { AuthService } from "./auth.service";
+
+class AuthDto {
+  @IsEmail()
+  email!: string;
+
+  @IsString()
+  @MinLength(6)
+  password!: string;
+
+  @IsOptional()
+  @IsString()
+  firstName?: string;
+
+  @IsOptional()
+  @IsString()
+  lastName?: string;
+}
+
+@Controller("api/auth")
+export class AuthController {
+  constructor(private readonly authService: AuthService) {}
+
+  @Post("register")
+  register(@Body() dto: AuthDto) {
+    return this.authService.register(dto.email, dto.password, dto.firstName, dto.lastName);
+  }
+
+  @Post("login")
+  login(@Body() dto: AuthDto) {
+    return this.authService.login(dto.email, dto.password);
+  }
+}

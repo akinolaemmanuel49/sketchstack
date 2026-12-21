@@ -1,0 +1,26 @@
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
+{{- if .HasAuth }}
+import { authRoutes } from "./routes/auth.js";
+{{- end }}
+{{- if .HasUser }}
+import { userRoutes } from "./routes/users.js";
+{{- end }}
+
+const app = new Hono();
+
+app.get("/api/health", (c) => {
+  return c.json({ status: "ok", service: "{{ .ProjectName }}" });
+});
+
+{{- if .HasAuth }}
+app.route("/api/auth", authRoutes);
+{{- end }}
+{{- if .HasUser }}
+app.route("/api/users", userRoutes);
+{{- end }}
+
+const port = Number(process.env.PORT ?? 8000);
+serve({ fetch: app.fetch, port }, () => {
+  console.log(`Server listening on port ${port}`);
+});

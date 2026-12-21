@@ -1,0 +1,23 @@
+import Fastify from "fastify";
+{{- if .HasAuth }}
+import { authRoutes } from "./routes/auth.js";
+{{- end }}
+{{- if .HasUser }}
+import { userRoutes } from "./routes/users.js";
+{{- end }}
+
+const app = Fastify({ logger: true });
+
+app.get("/api/health", async () => {
+  return { status: "ok", service: "{{ .ProjectName }}" };
+});
+
+{{- if .HasAuth }}
+await app.register(authRoutes, { prefix: "/api/auth" });
+{{- end }}
+{{- if .HasUser }}
+await app.register(userRoutes, { prefix: "/api/users" });
+{{- end }}
+
+const port = Number(process.env.PORT ?? 8000);
+await app.listen({ port, host: "0.0.0.0" });
