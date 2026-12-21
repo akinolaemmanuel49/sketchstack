@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+from app.core.config import settings
+{{- if eq .Driver "psycopg" }}
+import psycopg
+{{- if .IsAsync }}
+from psycopg import AsyncConnection
+
+_conn: AsyncConnection | None = None
+
+
+async def init_db() -> None:
+    global _conn
+    _conn = await AsyncConnection.connect(settings.database_url)
+
+
+async def close_db() -> None:
+    if _conn is not None:
+        await _conn.close()
+
+
+def get_conn() -> AsyncConnection:
+    if _conn is None:
+        raise RuntimeError("Database not initialized")
+    return _conn
+{{- else }}
+from psycopg import Connection
+
+_conn: Connection | None = None
+
+
+def init_db() -> None:
+    global _conn
+    _conn = Connection.connect(settings.database_url)
+
+
+def close_db() -> None:
+    if _conn is not None:
+        _conn.close()
+
+
+def get_conn() -> Connection:
+    if _conn is None:
+        raise RuntimeError("Database not initialized")
+    return _conn
+{{- end }}
+{{- else }}
+{{- if .IsAsync }}
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _async_url(url: str) -> str:
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    return url
+
+
+engine: AsyncEngine = create_async_engine(_async_url(settings.database_url), echo=False)
+SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+
+async def init_db() -> None:
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+
+async def close_db() -> None:
+    await engine.dispose()
+{{- else }}
+from sqlalchemy import create_engine
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _sync_url(url: str) -> str:
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+psycopg://", 1)
+    return url
+
+
+engine = create_engine(_sync_url(settings.database_url), echo=False)
+SessionLocal = sessionmaker(bind=engine, class_=Session, expire_on_commit=False)
+
+
+def init_db() -> None:
+    Base.metadata.create_all(bind=engine)
+
+
+def close_db() -> None:
+    engine.dispose()
+{{- end }}
+{{- end }}

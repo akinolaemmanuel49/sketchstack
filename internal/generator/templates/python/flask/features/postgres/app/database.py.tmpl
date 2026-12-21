@@ -1,0 +1,21 @@
+from __future__ import annotations
+
+from app.config import settings
+{{- if eq .Driver "psycopg" }}
+import psycopg
+
+
+def get_connection() -> psycopg.Connection[tuple[object, ...]]:
+    return psycopg.connect(settings.database_url)
+{{- else }}
+from sqlalchemy import create_engine
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+engine = create_engine(settings.database_url)
+SessionLocal = sessionmaker(bind=engine)
+{{- end }}

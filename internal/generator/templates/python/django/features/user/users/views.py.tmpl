@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from django.contrib.auth.models import User
+{{- if .UseDRF }}
+from rest_framework import serializers, status
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+
+class UserSerializer(serializers.ModelSerializer[User]):
+    class Meta:
+        model = User
+        fields = ["id", "username", "email", "first_name", "last_name"]
+
+
+class UserListCreateView(APIView):
+    def get(self, _request: Request) -> Response:
+        users = User.objects.all()
+        return Response(UserSerializer(users, many=True).data)
+
+    def post(self, request: Request) -> Response:
+        serializer = UserSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+{{- else }}
+from django.http import HttpRequest, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+
+
+{{- if .IsAsync }}
+@csrf_exempt
+async def users_view(request: HttpRequest) -> JsonResponse:
+    if request.method == "GET":
+        data: list[dict[str, Any]] = [
+            {"id": u.id, "username": u.username, "email": u.email}
+            async for u in User.objects.all()
+        ]
+        return JsonResponse({"users": data})
+    if request.method == "POST":
+        body = json.loads(request.body or b"{}")
+        user = await User.objects.acreate(
+            username=body["email"],
+            email=body["email"],
+            first_name=body.get("first_name", ""),
+            last_name=body.get("last_name", ""),
+        )
+        return JsonResponse({"id": user.id, "email": user.email}, status=201)
+    return JsonResponse({"error": "Method not allowed"}, status=405)
+{{- else }}
+@csrf_exempt
+def users_view(request: HttpRequest) -> JsonResponse:
+    if request.method == "GET":
+        data: list[dict[str, Any]] = [
+            {"id": u.id, "username": u.username, "email": u.email}
+            for u in User.objects.all()
+        ]
+        return JsonResponse({"users": data})
+    if request.method == "POST":
+        body = json.loads(request.body or b"{}")
+        user = User.objects.create(
+            username=body["email"],
+            email=body["email"],
+            first_name=body.get("first_name", ""),
+            last_name=body.get("last_name", ""),
+        )
+        return JsonResponse({"id": user.id, "email": user.email}, status=201)
+    return JsonResponse({"error": "Method not allowed"}, status=405)
+{{- end }}
+{{- end }}

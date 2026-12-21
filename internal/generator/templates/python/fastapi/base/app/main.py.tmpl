@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import AsyncIterator
+
+from fastapi import FastAPI
+
+from app.core.config import settings
+{{- if .HasDB }}
+from app.db.database import close_db, init_db
+{{- end }}
+{{- if .HasAuth }}
+from app.routers.auth import router as auth_router
+{{- end }}
+{{- if .HasUser }}
+from app.routers.users import router as users_router
+{{- end }}
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+{{- if .HasDB }}
+    {{ if .IsAsync }}await {{ end }}init_db()
+{{- end }}
+    yield
+{{- if .HasDB }}
+    {{ if .IsAsync }}await {{ end }}close_db()
+{{- end }}
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
+
+
+@app.get("/api/health")
+{{- if .IsAsync }}
+async def health() -> dict[str, str]:
+{{- else }}
+def health() -> dict[str, str]:
+{{- end }}
+    return {"status": "ok", "service": settings.app_name}
+
+
+{{- if .HasAuth }}
+app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
+{{- end }}
+{{- if .HasUser }}
+app.include_router(users_router, prefix="/api/users", tags=["users"])
+{{- end }}

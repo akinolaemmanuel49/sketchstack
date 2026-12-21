@@ -1,0 +1,16 @@
+from __future__ import annotations
+
+from django.urls import path
+{{- if .UseDRF }}
+from users.views import UserListCreateView
+
+urlpatterns = [
+    path("", UserListCreateView.as_view(), name="users-list-create"),
+]
+{{- else }}
+from users.views import users_view
+
+urlpatterns = [
+    path("", users_view, name="users-list-create"),
+]
+{{- end }}

@@ -1,0 +1,12 @@
+# {{ .ProjectName }}
+
+A typed Python 3.12+ FastAPI service ({{ if .IsAsync }}async{{ else }}sync{{ end }}) scaffolded by SketchStack.
+
+## Quick Start
+
+```bash
+uv venv && source .venv/bin/activate
+uv pip install -r requirements.txt
+cp .env.example .env
+uvicorn app.main:app --reload --port 8000
+```

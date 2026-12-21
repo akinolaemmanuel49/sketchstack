@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from uuid import uuid4
+
+
+@dataclass
+class UserRecord:
+    email: str
+    password_hash: str = ""
+    first_name: str = ""
+    last_name: str = ""
+    id: str = field(default_factory=lambda: str(uuid4()))
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class UserStore:
+    def __init__(self) -> None:
+        self._users: dict[str, UserRecord] = {}
+
+    def create(self, email: str, password_hash: str = "", first_name: str = "", last_name: str = "") -> UserRecord:
+        if self.get_by_email(email) is not None:
+            raise ValueError("User already exists")
+        rec = UserRecord(email=email, password_hash=password_hash, first_name=first_name, last_name=last_name)
+        self._users[rec.id] = rec
+        return rec
+
+    def get_by_id(self, user_id: str) -> UserRecord | None:
+        return self._users.get(user_id)
+
+    def get_by_email(self, email: str) -> UserRecord | None:
+        for u in self._users.values():
+            if u.email == email:
+                return u
+        return None
+
+    def list_all(self, limit: int = 10, offset: int = 0) -> list[UserRecord]:
+        items = list(self._users.values())
+        return items[offset : offset + limit]
+
+    def update(self, user_id: str, email: str | None, first_name: str | None, last_name: str | None) -> UserRecord | None:
+        rec = self._users.get(user_id)
+        if rec is None:
+            return None
+        if email is not None:
+            rec.email = email
+        if first_name is not None:
+            rec.first_name = first_name
+        if last_name is not None:
+            rec.last_name = last_name
+        rec.updated_at = datetime.now(timezone.utc)
+        return rec
+
+    def delete(self, user_id: str) -> bool:
+        return self._users.pop(user_id, None) is not None
+
+
+user_store = UserStore()

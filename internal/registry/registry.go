@@ -65,6 +65,26 @@ var goDrivers = []DriverSpec{
 	{ID: "mongo-driver", Name: "Official Mongo Driver", Database: DBMongo, Description: "Official MongoDB Go driver (v2)"},
 }
 
+var fastAPIDrivers = []DriverSpec{
+	{ID: "sqlalchemy", Name: "SQLAlchemy 2.0", Database: DBPostgres, Description: "SQLAlchemy 2.0 ORM (asyncpg or psycopg)"},
+	{ID: "psycopg", Name: "psycopg 3", Database: DBPostgres, Description: "Modern PostgreSQL adapter (sync & async)"},
+	{ID: "motor", Name: "Motor", Database: DBMongo, Description: "Async MongoDB driver for Python"},
+	{ID: "pymongo", Name: "PyMongo", Database: DBMongo, Description: "Official MongoDB driver (sync & async)"},
+	{ID: "beanie", Name: "Beanie ODM", Database: DBMongo, Description: "Async Pydantic-based MongoDB ODM"},
+}
+
+var flaskDrivers = []DriverSpec{
+	{ID: "sqlalchemy", Name: "SQLAlchemy 2.0", Database: DBPostgres, Description: "SQLAlchemy 2.0 ORM with psycopg 3"},
+	{ID: "psycopg", Name: "psycopg 3", Database: DBPostgres, Description: "Modern PostgreSQL adapter (sync & async)"},
+	{ID: "pymongo", Name: "PyMongo", Database: DBMongo, Description: "Official MongoDB Python driver"},
+	{ID: "motor", Name: "Motor", Database: DBMongo, Description: "Async MongoDB driver"},
+}
+
+var djangoDrivers = []DriverSpec{
+	{ID: "django-orm", Name: "Django ORM (psycopg 3)", Database: DBPostgres, Description: "Built-in Django ORM with psycopg 3"},
+	{ID: "pymongo", Name: "PyMongo", Database: DBMongo, Description: "Official MongoDB driver alongside Django"},
+}
+
 var languages = []LanguageSpec{
 	{
 		ID:              "go",
@@ -77,6 +97,43 @@ var languages = []LanguageSpec{
 			{ID: "echo", Name: "Echo", Description: "High performance, extensible, minimalist Go web framework", Drivers: goDrivers},
 			{ID: "chi", Name: "Chi", Description: "Lightweight, idiomatic router for Go HTTP services", Drivers: goDrivers},
 			{ID: "nethttp", Name: "net/http", Description: "Go 1.22+ standard library enhanced routing, zero router deps", Drivers: goDrivers},
+		},
+	},
+	{
+		ID:              "python",
+		Name:            "Python",
+		Description:     "Python 3.12+ typed backend services (FastAPI, Flask, Django)",
+		NeedsModulePath: false,
+		Frameworks: []FrameworkSpec{
+			{
+				ID:          "fastapi",
+				Name:        "FastAPI",
+				Description: "Modern, high-performance API framework with Pydantic v2",
+				Drivers:     fastAPIDrivers,
+				Options: []OptionSpec{
+					{ID: "async", Name: "Async Mode", Description: "Use async/await handlers and async DB drivers", Default: true},
+				},
+			},
+			{
+				ID:          "flask",
+				Name:        "Flask",
+				Description: "Lightweight WSGI/ASGI microframework",
+				Drivers:     flaskDrivers,
+				Options: []OptionSpec{
+					{ID: "pydantic", Name: "Pydantic v2", Description: "Use Pydantic v2 schemas & pydantic-settings (dataclasses when off)", Default: false},
+					{ID: "async", Name: "Async Mode", Description: "Use async Flask views (flask[async])", Default: false},
+				},
+			},
+			{
+				ID:          "django",
+				Name:        "Django",
+				Description: "Batteries-included Python web framework (minimal deps by default)",
+				Drivers:     djangoDrivers,
+				Options: []OptionSpec{
+					{ID: "drf", Name: "Django REST Framework", Description: "Use DRF serializers & APIViews (stdlib JsonResponse when off)", Default: false},
+					{ID: "async", Name: "Async Mode", Description: "Use ASGI (uvicorn) and async views", Default: false},
+				},
+			},
 		},
 	},
 }

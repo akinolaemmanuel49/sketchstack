@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+from app.core.config import settings
+{{- if eq .Driver "motor" }}
+from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
+
+_client: AsyncIOMotorClient | None = None
+
+
+async def init_db() -> None:
+    global _client
+    _client = AsyncIOMotorClient(settings.mongo_uri)
+
+
+async def close_db() -> None:
+    if _client is not None:
+        _client.close()
+
+
+def get_db() -> AsyncIOMotorDatabase:
+    if _client is None:
+        raise RuntimeError("MongoDB not initialized")
+    return _client[settings.mongo_database]
+{{- else if eq .Driver "beanie" }}
+from beanie import init_beanie
+from motor.motor_asyncio import AsyncIOMotorClient
+
+_client: AsyncIOMotorClient | None = None
+
+
+async def init_db() -> None:
+    global _client
+    _client = AsyncIOMotorClient(settings.mongo_uri)
+    db = _client[settings.mongo_database]
+    await init_beanie(database=db, document_models=[])
+
+
+async def close_db() -> None:
+    if _client is not None:
+        _client.close()
+{{- else }}
+from pymongo import MongoClient
+from pymongo.database import Database
+
+_client: MongoClient | None = None
+
+
+{{ if .IsAsync }}async {{ end }}def init_db() -> None:
+    global _client
+    _client = MongoClient(settings.mongo_uri)
+
+
+{{ if .IsAsync }}async {{ end }}def close_db() -> None:
+    if _client is not None:
+        _client.close()
+
+
+def get_db() -> Database:
+    if _client is None:
+        raise RuntimeError("MongoDB not initialized")
+    return _client[settings.mongo_database]
+{{- end }}

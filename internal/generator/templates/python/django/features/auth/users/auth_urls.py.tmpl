@@ -1,0 +1,9 @@
+from __future__ import annotations
+
+from django.urls import path
+from users.auth_views import login_view, register_view
+
+urlpatterns = [
+    path("register", register_view, name="auth-register"),
+    path("login", login_view, name="auth-login"),
+]

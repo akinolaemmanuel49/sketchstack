@@ -1,0 +1,16 @@
+django>=5.1.0
+{{- if .IsAsync }}
+uvicorn[standard]>=0.34.0
+{{- end }}
+{{- if .UseDRF }}
+djangorestframework>=3.15.2
+{{- end }}
+{{- if .HasAuth }}
+pyjwt>=2.10.0
+{{- end }}
+{{- if .HasPostgres }}
+psycopg[binary]>=3.2.0
+{{- end }}
+{{- if .HasMongo }}
+pymongo>=4.10.0
+{{- end }}

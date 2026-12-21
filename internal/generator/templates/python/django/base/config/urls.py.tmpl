@@ -1,0 +1,25 @@
+from __future__ import annotations
+
+from django.contrib import admin
+from django.http import HttpRequest, JsonResponse
+from django.urls import include, path
+
+
+{{- if .IsAsync }}
+async def health(_request: HttpRequest) -> JsonResponse:
+{{- else }}
+def health(_request: HttpRequest) -> JsonResponse:
+{{- end }}
+    return JsonResponse({"status": "ok", "service": "{{ .ProjectName }}"})
+
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    path("api/health", health),
+{{- if .HasUser }}
+    path("api/users/", include("users.urls")),
+{{- end }}
+{{- if .HasAuth }}
+    path("api/auth/", include("users.auth_urls")),
+{{- end }}
+]

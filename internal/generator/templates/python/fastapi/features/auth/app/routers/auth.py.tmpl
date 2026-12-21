@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, EmailStr
+
+from app.core.security import create_access_token, decode_access_token, hash_password, verify_password
+from app.models.user import user_store
+from app.schemas.user import UserOut
+
+router = APIRouter()
+bearer = HTTPBearer()
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str
+    first_name: str = ""
+    last_name: str = ""
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
+def get_current_user_id(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
+    try:
+        payload = decode_access_token(creds.credentials)
+        sub = payload.get("sub")
+        if not isinstance(sub, str) or not sub:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        return sub
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token") from exc
+
+
+@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+{{- if .IsAsync }}
+async def register(payload: RegisterRequest) -> AuthResponse:
+{{- else }}
+def register(payload: RegisterRequest) -> AuthResponse:
+{{- end }}
+    try:
+        rec = user_store.create(
+            email=str(payload.email),
+            password_hash=hash_password(payload.password),
+            first_name=payload.first_name,
+            last_name=payload.last_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    token = create_access_token(rec.id, rec.email)
+    return AuthResponse(
+        access_token=token,
+        user=UserOut(
+            id=rec.id,
+            email=rec.email,
+            first_name=rec.first_name,
+            last_name=rec.last_name,
+            created_at=rec.created_at,
+            updated_at=rec.updated_at,
+        ),
+    )
+
+
+@router.post("/login", response_model=AuthResponse)
+{{- if .IsAsync }}
+async def login(payload: LoginRequest) -> AuthResponse:
+{{- else }}
+def login(payload: LoginRequest) -> AuthResponse:
+{{- end }}
+    rec = user_store.get_by_email(str(payload.email))
+    if rec is None or not verify_password(payload.password, rec.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    token = create_access_token(rec.id, rec.email)
+    return AuthResponse(
+        access_token=token,
+        user=UserOut(
+            id=rec.id,
+            email=rec.email,
+            first_name=rec.first_name,
+            last_name=rec.last_name,
+            created_at=rec.created_at,
+            updated_at=rec.updated_at,
+        ),
+    )
+
+
+@router.get("/profile", response_model=UserOut)
+{{- if .IsAsync }}
+async def profile(user_id: str = Depends(get_current_user_id)) -> UserOut:
+{{- else }}
+def profile(user_id: str = Depends(get_current_user_id)) -> UserOut:
+{{- end }}
+    rec = user_store.get_by_id(user_id)
+    if rec is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return UserOut(
+        id=rec.id,
+        email=rec.email,
+        first_name=rec.first_name,
+        last_name=rec.last_name,
+        created_at=rec.created_at,
+        updated_at=rec.updated_at,
+    )
