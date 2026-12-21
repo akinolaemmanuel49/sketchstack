@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/akinolaemmanuel49/sketchstack/internal/generator"
+	"github.com/akinolaemmanuel49/sketchstack/internal/gitpub"
 	"github.com/akinolaemmanuel49/sketchstack/internal/registry"
 	"github.com/akinolaemmanuel49/sketchstack/internal/tui"
 	"github.com/spf13/cobra"
@@ -28,6 +29,12 @@ var (
 	flagPydantic       bool
 	flagDRF            bool
 	flagNonInteractive bool
+	flagGit            bool
+	flagPublish        bool
+	flagBranch         string
+	flagCommitMessage  string
+	flagVisibility     string
+	flagRepo           string
 )
 
 // initCmd scaffolds a new project
@@ -68,6 +75,32 @@ Example:
 				res.OutputDir,
 				res.FileCount,
 			)
+			commitMsg := flagCommitMessage
+			if commitMsg == "" {
+				commitMsg = gitpub.DefaultCommitMessage(res.Manifest.Language, res.Manifest.Framework)
+			}
+			if flagPublish {
+				repoName := flagRepo
+				if repoName == "" {
+					repoName = res.Manifest.ProjectName
+				}
+				url, err := gitpub.PublishGitHub(gitpub.PublishOptions{
+					Dir:           res.OutputDir,
+					RepoName:      repoName,
+					Visibility:    flagVisibility,
+					Branch:        flagBranch,
+					CommitMessage: commitMsg,
+				})
+				if err != nil {
+					return err
+				}
+				fmt.Printf("Published to GitHub (%s): %s\n", flagBranch, url)
+			} else if flagGit {
+				if err := gitpub.InitRepo(res.OutputDir, flagBranch, commitMsg); err != nil {
+					return err
+				}
+				fmt.Printf("Initialized git repository on branch %q\n", flagBranch)
+			}
 			return nil
 		}
 
@@ -96,4 +129,10 @@ func init() {
 	initCmd.Flags().BoolVar(&flagPydantic, "pydantic", false, "Use Pydantic schemas/settings where optional (Flask)")
 	initCmd.Flags().BoolVar(&flagDRF, "drf", false, "Use Django REST Framework (Django)")
 	initCmd.Flags().BoolVar(&flagNonInteractive, "non-interactive", false, "Run without TUI using flags")
+	initCmd.Flags().BoolVar(&flagGit, "git", false, "Initialize a git repository with an initial commit")
+	initCmd.Flags().BoolVar(&flagPublish, "publish", false, "Initialize git and publish repository to GitHub")
+	initCmd.Flags().StringVar(&flagBranch, "branch", gitpub.DefaultBranch, "Initial git branch name")
+	initCmd.Flags().StringVar(&flagCommitMessage, "commit-message", "", "Initial git commit message")
+	initCmd.Flags().StringVar(&flagVisibility, "visibility", "private", "GitHub repository visibility (private or public)")
+	initCmd.Flags().StringVar(&flagRepo, "repo", "", "GitHub repository name (defaults to project name)")
 }
