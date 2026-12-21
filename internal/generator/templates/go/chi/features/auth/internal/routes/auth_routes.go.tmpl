@@ -1,0 +1,15 @@
+package routes
+
+import (
+	"{{ .ModulePath }}/internal/handlers"
+	appMiddleware "{{ .ModulePath }}/internal/middleware"
+	"github.com/go-chi/chi/v5"
+)
+
+func SetupAuthRoutes(r chi.Router) {
+	r.Route("/api/auth", func(r chi.Router) {
+		r.Post("/login", handlers.Login)
+		r.Post("/register", handlers.Register)
+		r.With(appMiddleware.AuthMiddleware).Get("/profile", handlers.GetProfile)
+	})
+}

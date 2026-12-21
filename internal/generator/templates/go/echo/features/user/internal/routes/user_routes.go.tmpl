@@ -1,0 +1,21 @@
+package routes
+
+import (
+	"{{ .ModulePath }}/internal/handlers"
+	{{- if .HasAuth }}
+	appMiddleware "{{ .ModulePath }}/internal/middleware"
+	{{- end }}
+	"github.com/labstack/echo/v4"
+)
+
+func SetupUserRoutes(e *echo.Echo) {
+	users := e.Group("/api/users")
+	{{- if .HasAuth }}
+	users.Use(appMiddleware.AuthMiddleware())
+	{{- end }}
+	users.POST("", handlers.CreateUser)
+	users.GET("", handlers.GetUsers)
+	users.GET("/:id", handlers.GetUser)
+	users.PUT("/:id", handlers.UpdateUser)
+	users.DELETE("/:id", handlers.DeleteUser)
+}

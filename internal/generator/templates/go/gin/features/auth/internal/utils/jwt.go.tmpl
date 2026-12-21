@@ -8,33 +8,29 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// JWTClaims represents the JWT claims
+// JWTClaims represents the JWT claims.
 type JWTClaims struct {
 	UserID string `json:"user_id"`
 	Email  string `json:"email"`
 	jwt.RegisteredClaims
 }
 
-// GenerateJWT generates a new JWT token for a user
-func GenerateJWT(userID string, email string) (string, error) {
-	// Get JWT secret from environment
+// GenerateJWT generates a signed JWT token for a user.
+func GenerateJWT(userID, email string) (string, error) {
 	secret := os.Getenv("JWT_SECRET")
 	if secret == "" {
-		return "", errors.New("JWT_SECRET environment variable is not set")
+		secret = "dev-insecure-secret-change-me"
 	}
 
-	// Get expiration time from environment or use default
 	expiresIn := os.Getenv("JWT_EXPIRES_IN")
 	if expiresIn == "" {
 		expiresIn = "24h"
 	}
-
 	duration, err := time.ParseDuration(expiresIn)
 	if err != nil {
-		duration = 24 * time.Hour // fallback to 24 hours
+		duration = 24 * time.Hour
 	}
 
-	// Create claims
 	claims := JWTClaims{
 		UserID: userID,
 		Email:  email,
@@ -46,43 +42,29 @@ func GenerateJWT(userID string, email string) (string, error) {
 		},
 	}
 
-	// Create token
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-
-	// Sign token with secret
-	tokenString, err := token.SignedString([]byte(secret))
-	if err != nil {
-		return "", err
-	}
-
-	return tokenString, nil
+	return token.SignedString([]byte(secret))
 }
 
-// ValidateJWT validates a JWT token and returns the claims
+// ValidateJWT validates a JWT token string and returns its claims.
 func ValidateJWT(tokenString string) (*JWTClaims, error) {
-	// Get JWT secret from environment
 	secret := os.Getenv("JWT_SECRET")
 	if secret == "" {
-		return nil, errors.New("JWT_SECRET environment variable is not set")
+		secret = "dev-insecure-secret-change-me"
 	}
 
-	// Parse token
-	token, err := jwt.ParseWithClaims(tokenString, &JWTClaims{}, func(token *jwt.Token) (interface{}, error) {
-		// Validate signing method
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+	token, err := jwt.ParseWithClaims(tokenString, &JWTClaims{}, func(t *jwt.Token) (any, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, errors.New("unexpected signing method")
 		}
 		return []byte(secret), nil
 	})
-
 	if err != nil {
 		return nil, err
 	}
 
-	// Validate claims
 	if claims, ok := token.Claims.(*JWTClaims); ok && token.Valid {
 		return claims, nil
 	}
-
 	return nil, errors.New("invalid token")
 }

@@ -2,72 +2,60 @@ package main
 
 import (
 	"log"
+	"net/http"
 	"os"
 
 	"github.com/gin-gonic/gin"
 	{{- if .HasDB }}
 	"{{ .ModulePath }}/internal/database"
 	{{- end }}
-	{{- if .HasUser }}
+	{{- if or .HasUser .HasAuth }}
 	"{{ .ModulePath }}/internal/routes"
 	{{- end }}
 )
 
 func main() {
-	// Set Gin mode based on environment
 	if os.Getenv("APP_ENV") == "production" {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	// Create Gin router
-	r := gin.Default()
-
-	// Global middleware
-	r.Use(gin.Logger())
-	r.Use(gin.Recovery())
+	r := gin.New()
+	r.Use(gin.Logger(), gin.Recovery())
 	{{- if .HasAuth }}
 	r.Use(func(c *gin.Context) {
-		// CORS middleware
 		c.Header("Access-Control-Allow-Origin", "*")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization")
-
-		if c.Request.Method == "OPTIONS" {
-			c.AbortWithStatus(204)
+		if c.Request.Method == http.MethodOptions {
+			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}
-
 		c.Next()
 	})
 	{{- end }}
 
 	{{- if .HasDB }}
-	// Initialize database connection
 	if err := database.Connect(); err != nil {
 		log.Fatal("Failed to connect to database:", err)
 	}
 	defer database.Close()
 	{{- end }}
 
-	// Health check endpoint
 	r.GET("/api/health", func(c *gin.Context) {
-		c.JSON(200, gin.H{
-			"status":  "ok",
-			"service": "{{ .ProjectName }}",
-		})
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "{{ .ProjectName }}"})
 	})
 
+	{{- if .HasAuth }}
+	routes.SetupAuthRoutes(r)
+	{{- end }}
 	{{- if .HasUser }}
-	// Setup routes
-	routes.SetupRoutes(r)
+	routes.SetupUserRoutes(r)
 	{{- end }}
 
-	// Get port from environment or use default
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8000"
 	}
-
-	log.Printf("🚀 Server starting on port %s", port)
+	log.Printf("Server starting on port %s", port)
 	log.Fatal(r.Run(":" + port))
 }
