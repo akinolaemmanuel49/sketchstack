@@ -1,0 +1,45 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+
+	{{- if .HasDB }}
+	"{{ .ModulePath }}/internal/database"
+	{{- end }}
+	{{- if or .HasUser .HasAuth }}
+	"{{ .ModulePath }}/internal/routes"
+	{{- end }}
+)
+
+func main() {
+	mux := http.NewServeMux()
+
+	{{- if .HasDB }}
+	if err := database.Connect(); err != nil {
+		log.Fatal("Failed to connect to database:", err)
+	}
+	defer database.Close()
+	{{- end }}
+
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": "{{ .ProjectName }}"})
+	})
+
+	{{- if .HasAuth }}
+	routes.SetupAuthRoutes(mux)
+	{{- end }}
+	{{- if .HasUser }}
+	routes.SetupUserRoutes(mux)
+	{{- end }}
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8000"
+	}
+	log.Printf("Server starting on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}

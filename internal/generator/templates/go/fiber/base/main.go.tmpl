@@ -13,63 +13,50 @@ import (
 	{{- if .HasDB }}
 	"{{ .ModulePath }}/internal/database"
 	{{- end }}
-	{{- if .HasUser }}
+	{{- if or .HasUser .HasAuth }}
 	"{{ .ModulePath }}/internal/routes"
 	{{- end }}
 )
 
 func main() {
-	// Create new Fiber instance
 	app := fiber.New(fiber.Config{
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
 			code := fiber.StatusInternalServerError
 			if e, ok := err.(*fiber.Error); ok {
 				code = e.Code
 			}
-			return c.Status(code).JSON(fiber.Map{
-				"error": err.Error(),
-			})
+			return c.Status(code).JSON(fiber.Map{"error": err.Error()})
 		},
 	})
 
-	// Middleware
 	app.Use(logger.New())
 	app.Use(recover.New())
 	{{- if .HasAuth }}
-	app.Use(cors.New(cors.Config{
-		AllowOrigins: "*",
-		AllowHeaders: "Origin, Content-Type, Accept, Authorization",
-		AllowMethods: "GET, POST, PUT, DELETE, OPTIONS",
-	}))
+	app.Use(cors.New())
 	{{- end }}
 
 	{{- if .HasDB }}
-	// Initialize database connection
 	if err := database.Connect(); err != nil {
 		log.Fatal("Failed to connect to database:", err)
 	}
 	defer database.Close()
 	{{- end }}
 
-	// Health check endpoint
 	app.Get("/api/health", func(c *fiber.Ctx) error {
-		return c.JSON(fiber.Map{
-			"status": "ok",
-			"service": "{{ .ProjectName }}",
-		})
+		return c.JSON(fiber.Map{"status": "ok", "service": "{{ .ProjectName }}"})
 	})
 
+	{{- if .HasAuth }}
+	routes.SetupAuthRoutes(app)
+	{{- end }}
 	{{- if .HasUser }}
-	// Setup routes
-	routes.SetupRoutes(app)
+	routes.SetupUserRoutes(app)
 	{{- end }}
 
-	// Get port from environment or use default
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8000"
 	}
-
-	log.Printf("🚀 Server starting on port %s", port)
+	log.Printf("Server starting on port %s", port)
 	log.Fatal(app.Listen(":" + port))
 }

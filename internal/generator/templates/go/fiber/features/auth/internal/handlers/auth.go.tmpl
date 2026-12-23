@@ -4,180 +4,80 @@ import (
 	"{{ .ModulePath }}/internal/models"
 	"{{ .ModulePath }}/internal/utils"
 	"github.com/gofiber/fiber/v2"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
-// LoginRequest represents the login request payload
 type LoginRequest struct {
-	Email    string `json:"email" validate:"required,email"`
-	Password string `json:"password" validate:"required,min=6"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
 }
 
-// RegisterRequest represents the registration request payload
 type RegisterRequest struct {
-	Email     string `json:"email" validate:"required,email"`
-	Password  string `json:"password" validate:"required,min=6"`
+	Email     string `json:"email"`
+	Password  string `json:"password"`
 	FirstName string `json:"first_name,omitempty"`
 	LastName  string `json:"last_name,omitempty"`
 }
 
-// LoginResponse represents the login response
-type LoginResponse struct {
+type AuthResponse struct {
 	Token string      `json:"token"`
 	User  models.User `json:"user"`
 }
 
-// Login handles user authentication
 func Login(c *fiber.Ctx) error {
 	var req LoginRequest
-	if err := c.BodyParser(&req); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Invalid request body",
-		})
+	if err := c.BodyParser(&req); err != nil || req.Email == "" || req.Password == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Email and password are required"})
 	}
-
-	// Validate request
-	if req.Email == "" || req.Password == "" {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Email and password are required",
-		})
-	}
-
-	// Find user by email
 	user, err := models.GetUserByEmail(req.Email)
 	if err != nil {
-		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-			"error": "Invalid credentials",
-		})
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials"})
 	}
-
-	// Check password
 	if err := utils.CheckPassword(user.PasswordHash, req.Password); err != nil {
-		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-			"error": "Invalid credentials",
-		})
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials"})
 	}
-
-	// Generate JWT token
-	{{- if .HasMongo }}
-	userID := user.ID.Hex()
-	{{- end }}
-	token, err := utils.GenerateJWT(userID, user.Email)
+	token, err := utils.GenerateJWT(user.ID, user.Email)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to generate token",
-		})
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
 	}
-
-	// Return response
-	response := LoginResponse{
-		Token: token,
-		User:  *user,
-	}
-
-	// Remove password hash from response
-	response.User.PasswordHash = ""
-
-	return c.JSON(response)
+	return c.JSON(AuthResponse{Token: token, User: *user})
 }
 
-// Register handles user registration
 func Register(c *fiber.Ctx) error {
 	var req RegisterRequest
-	if err := c.BodyParser(&req); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Invalid request body",
-		})
+	if err := c.BodyParser(&req); err != nil || req.Email == "" || req.Password == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Email and password are required"})
 	}
-
-	// Validate request
-	if req.Email == "" || req.Password == "" {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Email and password are required",
-		})
+	if existing, _ := models.GetUserByEmail(req.Email); existing != nil {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "User already exists"})
 	}
-
-	// Check if user already exists
-	existingUser, _ := models.GetUserByEmail(req.Email)
-	if existingUser != nil {
-		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
-			"error": "User with this email already exists",
-		})
-	}
-
-	// Hash password
-	hashedPassword, err := utils.HashPassword(req.Password)
+	hashed, err := utils.HashPassword(req.Password)
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Invalid password",
-		})
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-
-	// Create user
 	user := &models.User{
 		Email:        req.Email,
-		PasswordHash: hashedPassword,
+		PasswordHash: hashed,
 		FirstName:    req.FirstName,
 		LastName:     req.LastName,
 	}
-
 	if err := models.CreateUser(user); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to create user",
-		})
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create user"})
 	}
-
-	// Generate JWT token
-	{{- if .HasMongo }}
-	userID := user.ID.Hex()
-	{{- end }}
-	token, err := utils.GenerateJWT(userID, user.Email)
+	token, err := utils.GenerateJWT(user.ID, user.Email)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to generate token",
-		})
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
 	}
-
-	// Return response
-	response := LoginResponse{
-		Token: token,
-		User:  *user,
-	}
-
-	// Remove password hash from response
-	response.User.PasswordHash = ""
-
-	return c.Status(fiber.StatusCreated).JSON(response)
+	return c.Status(fiber.StatusCreated).JSON(AuthResponse{Token: token, User: *user})
 }
 
-// GetProfile returns the current user's profile
 func GetProfile(c *fiber.Ctx) error {
-	// Get user ID from context (set by auth middleware)
-	userIDStr, ok := c.Locals("userID").(string)
-	if !ok {
-		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-			"error": "Unauthorized",
-		})
+	userID, ok := c.Locals("userID").(string)
+	if !ok || userID == "" {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "Unauthorized"})
 	}
-
-	// Get user from database
-	{{- if .HasMongo }}
-	userID, err := primitive.ObjectIDFromHex(userIDStr)
-	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Invalid user id",
-		})
-	}
-	{{- end }}
 	user, err := models.GetUserByID(userID)
 	if err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-			"error": "User not found",
-		})
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "User not found"})
 	}
-
-	// Remove password hash from response
-	user.PasswordHash = ""
-
 	return c.JSON(user)
 }

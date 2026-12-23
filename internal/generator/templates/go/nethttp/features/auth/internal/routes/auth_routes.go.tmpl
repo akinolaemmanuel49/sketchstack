@@ -1,0 +1,14 @@
+package routes
+
+import (
+	"net/http"
+
+	"{{ .ModulePath }}/internal/handlers"
+	"{{ .ModulePath }}/internal/middleware"
+)
+
+func SetupAuthRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/auth/login", handlers.Login)
+	mux.HandleFunc("POST /api/auth/register", handlers.Register)
+	mux.HandleFunc("GET /api/auth/profile", middleware.AuthMiddleware(handlers.GetProfile))
+}

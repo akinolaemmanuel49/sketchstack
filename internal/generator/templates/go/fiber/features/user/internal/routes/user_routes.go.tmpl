@@ -1,0 +1,21 @@
+package routes
+
+import (
+	"{{ .ModulePath }}/internal/handlers"
+	{{- if .HasAuth }}
+	"{{ .ModulePath }}/internal/middleware"
+	{{- end }}
+	"github.com/gofiber/fiber/v2"
+)
+
+func SetupUserRoutes(app *fiber.App) {
+	users := app.Group("/api/users")
+	{{- if .HasAuth }}
+	users.Use(middleware.AuthMiddleware())
+	{{- end }}
+	users.Post("/", handlers.CreateUser)
+	users.Get("/", handlers.GetUsers)
+	users.Get("/:id", handlers.GetUser)
+	users.Put("/:id", handlers.UpdateUser)
+	users.Delete("/:id", handlers.DeleteUser)
+}

@@ -1,0 +1,27 @@
+# {{ .ProjectName }}
+
+A Go backend service built with **{{ .Stack }}** and scaffolded by SketchStack.
+
+## Quick Start
+
+```bash
+cp .env.example .env
+go mod tidy
+go run main.go
+```
+
+## Endpoints
+
+- `GET /api/health` — Health check
+{{- if .HasAuth }}
+- `POST /api/auth/register` — Register a new user
+- `POST /api/auth/login` — Authenticate and receive a JWT
+- `GET /api/auth/profile` — Get authenticated user profile
+{{- end }}
+{{- if .HasUser }}
+- `POST /api/users` — Create user
+- `GET /api/users` — List users
+- `GET /api/users/{id}` — Get user by ID
+- `PUT /api/users/{id}` — Update user
+- `DELETE /api/users/{id}` — Delete user
+{{- end }}

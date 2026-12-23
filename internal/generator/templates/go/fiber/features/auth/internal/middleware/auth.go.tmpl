@@ -7,66 +7,19 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// AuthMiddleware validates JWT tokens
 func AuthMiddleware() fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		// Get Authorization header
 		authHeader := c.Get("Authorization")
-		if authHeader == "" {
-			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-				"error": "Authorization header is required",
-			})
-		}
-
-		// Check if it starts with "Bearer "
-		parts := strings.Split(authHeader, " ")
+		parts := strings.SplitN(authHeader, " ", 2)
 		if len(parts) != 2 || parts[0] != "Bearer" {
-			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-				"error": "Invalid authorization header format",
-			})
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "Missing or invalid Authorization header"})
 		}
-
-		token := parts[1]
-
-		// Validate token
-		claims, err := utils.ValidateJWT(token)
+		claims, err := utils.ValidateJWT(parts[1])
 		if err != nil {
-			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-				"error": "Invalid or expired token",
-			})
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid or expired token"})
 		}
-
-		// Store user ID in context for use in handlers
 		c.Locals("userID", claims.UserID)
 		c.Locals("email", claims.Email)
-
-		return c.Next()
-	}
-}
-
-// OptionalAuthMiddleware validates JWT tokens but doesn't require them
-func OptionalAuthMiddleware() fiber.Handler {
-	return func(c *fiber.Ctx) error {
-		authHeader := c.Get("Authorization")
-		if authHeader == "" {
-			return c.Next()
-		}
-
-		parts := strings.Split(authHeader, " ")
-		if len(parts) != 2 || parts[0] != "Bearer" {
-			return c.Next()
-		}
-
-		token := parts[1]
-		claims, err := utils.ValidateJWT(token)
-		if err != nil {
-			return c.Next()
-		}
-
-		// Store user info in context if token is valid
-		c.Locals("userID", claims.UserID)
-		c.Locals("email", claims.Email)
-
 		return c.Next()
 	}
 }

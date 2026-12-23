@@ -1,0 +1,489 @@
+package models
+
+import (
+	"errors"
+	"time"
+{{- if .HasPostgres }}
+	"strconv"
+	"{{ .ModulePath }}/internal/database"
+	{{- if eq .Driver "pgx" }}
+	"context"
+	{{- end }}
+{{- else if .HasMongo }}
+	"context"
+	"{{ .ModulePath }}/internal/database"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+{{- else }}
+	"fmt"
+	"sync"
+{{- end }}
+)
+
+// User represents an application user.
+type User struct {
+	ID           string    `json:"id" db:"id" bson:"-"`
+	Email        string    `json:"email" db:"email" bson:"email"`
+	PasswordHash string    `json:"-" db:"password_hash" bson:"password_hash"`
+	FirstName    string    `json:"first_name" db:"first_name" bson:"first_name"`
+	LastName     string    `json:"last_name" db:"last_name" bson:"last_name"`
+	CreatedAt    time.Time `json:"created_at" db:"created_at" bson:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at" db:"updated_at" bson:"updated_at"`
+	{{- if .HasMongo }}
+	ObjectID     bson.ObjectID `json:"-" bson:"_id,omitempty"`
+	{{- end }}
+}
+
+{{- if .HasPostgres }}
+
+func CreateUser(user *User) error {
+	now := time.Now().UTC()
+	user.CreatedAt = now
+	user.UpdatedAt = now
+	{{- if eq .Driver "pgx" }}
+	var id int
+	err := database.Pool.QueryRow(
+		context.Background(),
+		`INSERT INTO users (email, password_hash, first_name, last_name, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+		user.Email, user.PasswordHash, user.FirstName, user.LastName, now, now,
+	).Scan(&id)
+	if err != nil {
+		return err
+	}
+	user.ID = strconv.Itoa(id)
+	return nil
+	{{- else if eq .Driver "gorm" }}
+	type row struct {
+		ID int `gorm:"primaryKey"`
+		Email, PasswordHash, FirstName, LastName string
+		CreatedAt, UpdatedAt time.Time
+	}
+	r := row{
+		Email: user.Email, PasswordHash: user.PasswordHash,
+		FirstName: user.FirstName, LastName: user.LastName,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := database.DB.Table("users").Create(&r).Error; err != nil {
+		return err
+	}
+	user.ID = strconv.Itoa(r.ID)
+	return nil
+	{{- else }}
+	var id int
+	err := database.DB.QueryRow(
+		`INSERT INTO users (email, password_hash, first_name, last_name, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+		user.Email, user.PasswordHash, user.FirstName, user.LastName, now, now,
+	).Scan(&id)
+	if err != nil {
+		return err
+	}
+	user.ID = strconv.Itoa(id)
+	return nil
+	{{- end }}
+}
+
+func GetUserByID(id string) (*User, error) {
+	numID, err := strconv.Atoi(id)
+	if err != nil {
+		return nil, errors.New("invalid user id")
+	}
+	u := &User{}
+	{{- if eq .Driver "pgx" }}
+	var rawID int
+	err = database.Pool.QueryRow(
+		context.Background(),
+		`SELECT id, email, password_hash, first_name, last_name, created_at, updated_at FROM users WHERE id = $1`,
+		numID,
+	).Scan(&rawID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName, &u.CreatedAt, &u.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	u.ID = strconv.Itoa(rawID)
+	return u, nil
+	{{- else if eq .Driver "gorm" }}
+	var rawID int
+	row := database.DB.Table("users").Select("id, email, password_hash, first_name, last_name, created_at, updated_at").Where("id = ?", numID).Row()
+	if err := row.Scan(&rawID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		return nil, err
+	}
+	u.ID = strconv.Itoa(rawID)
+	return u, nil
+	{{- else }}
+	var rawID int
+	err = database.DB.QueryRow(
+		`SELECT id, email, password_hash, first_name, last_name, created_at, updated_at FROM users WHERE id = $1`,
+		numID,
+	).Scan(&rawID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName, &u.CreatedAt, &u.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	u.ID = strconv.Itoa(rawID)
+	return u, nil
+	{{- end }}
+}
+
+func GetUserByEmail(email string) (*User, error) {
+	u := &User{}
+	{{- if eq .Driver "pgx" }}
+	var rawID int
+	err := database.Pool.QueryRow(
+		context.Background(),
+		`SELECT id, email, password_hash, first_name, last_name, created_at, updated_at FROM users WHERE email = $1`,
+		email,
+	).Scan(&rawID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName, &u.CreatedAt, &u.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	u.ID = strconv.Itoa(rawID)
+	return u, nil
+	{{- else if eq .Driver "gorm" }}
+	var rawID int
+	row := database.DB.Table("users").Select("id, email, password_hash, first_name, last_name, created_at, updated_at").Where("email = ?", email).Row()
+	if err := row.Scan(&rawID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		return nil, err
+	}
+	u.ID = strconv.Itoa(rawID)
+	return u, nil
+	{{- else }}
+	var rawID int
+	err := database.DB.QueryRow(
+		`SELECT id, email, password_hash, first_name, last_name, created_at, updated_at FROM users WHERE email = $1`,
+		email,
+	).Scan(&rawID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName, &u.CreatedAt, &u.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	u.ID = strconv.Itoa(rawID)
+	return u, nil
+	{{- end }}
+}
+
+func GetAllUsers(limit, offset int) ([]User, error) {
+	var users []User
+	{{- if eq .Driver "pgx" }}
+	rows, err := database.Pool.Query(
+		context.Background(),
+		`SELECT id, email, password_hash, first_name, last_name, created_at, updated_at FROM users ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
+		limit, offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u User
+		var rawID int
+		if err := rows.Scan(&rawID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName, &u.CreatedAt, &u.UpdatedAt); err != nil {
+			return nil, err
+		}
+		u.ID = strconv.Itoa(rawID)
+		users = append(users, u)
+	}
+	return users, rows.Err()
+	{{- else if eq .Driver "gorm" }}
+	rows, err := database.DB.Table("users").Select("id, email, password_hash, first_name, last_name, created_at, updated_at").Order("created_at DESC").Limit(limit).Offset(offset).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u User
+		var rawID int
+		if err := rows.Scan(&rawID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName, &u.CreatedAt, &u.UpdatedAt); err != nil {
+			return nil, err
+		}
+		u.ID = strconv.Itoa(rawID)
+		users = append(users, u)
+	}
+	return users, rows.Err()
+	{{- else }}
+	rows, err := database.DB.Query(
+		`SELECT id, email, password_hash, first_name, last_name, created_at, updated_at FROM users ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
+		limit, offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u User
+		var rawID int
+		if err := rows.Scan(&rawID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName, &u.CreatedAt, &u.UpdatedAt); err != nil {
+			return nil, err
+		}
+		u.ID = strconv.Itoa(rawID)
+		users = append(users, u)
+	}
+	return users, rows.Err()
+	{{- end }}
+}
+
+func UpdateUser(user *User) error {
+	numID, err := strconv.Atoi(user.ID)
+	if err != nil {
+		return errors.New("invalid user id")
+	}
+	user.UpdatedAt = time.Now().UTC()
+	{{- if eq .Driver "pgx" }}
+	_, err = database.Pool.Exec(
+		context.Background(),
+		`UPDATE users SET email = $1, first_name = $2, last_name = $3, updated_at = $4 WHERE id = $5`,
+		user.Email, user.FirstName, user.LastName, user.UpdatedAt, numID,
+	)
+	return err
+	{{- else if eq .Driver "gorm" }}
+	return database.DB.Table("users").Where("id = ?", numID).Updates(map[string]any{
+		"email": user.Email, "first_name": user.FirstName, "last_name": user.LastName, "updated_at": user.UpdatedAt,
+	}).Error
+	{{- else }}
+	_, err = database.DB.Exec(
+		`UPDATE users SET email = $1, first_name = $2, last_name = $3, updated_at = $4 WHERE id = $5`,
+		user.Email, user.FirstName, user.LastName, user.UpdatedAt, numID,
+	)
+	return err
+	{{- end }}
+}
+
+func DeleteUser(id string) error {
+	numID, err := strconv.Atoi(id)
+	if err != nil {
+		return errors.New("invalid user id")
+	}
+	{{- if eq .Driver "pgx" }}
+	_, err = database.Pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, numID)
+	return err
+	{{- else if eq .Driver "gorm" }}
+	return database.DB.Table("users").Where("id = ?", numID).Delete(nil).Error
+	{{- else }}
+	_, err = database.DB.Exec(`DELETE FROM users WHERE id = $1`, numID)
+	return err
+	{{- end }}
+}
+
+func CountUsers() (int64, error) {
+	var count int64
+	{{- if eq .Driver "pgx" }}
+	err := database.Pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM users`).Scan(&count)
+	{{- else if eq .Driver "gorm" }}
+	err := database.DB.Table("users").Count(&count).Error
+	{{- else }}
+	err := database.DB.Get(&count, `SELECT COUNT(*) FROM users`)
+	{{- end }}
+	return count, err
+}
+
+{{- else if .HasMongo }}
+
+func CreateUser(user *User) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	oid := bson.NewObjectID()
+	now := time.Now().UTC()
+	user.ObjectID = oid
+	user.ID = oid.Hex()
+	user.CreatedAt = now
+	user.UpdatedAt = now
+
+	_, err := database.DB.Collection("users").InsertOne(ctx, user)
+	return err
+}
+
+func GetUserByID(id string) (*User, error) {
+	oid, err := bson.ObjectIDFromHex(id)
+	if err != nil {
+		return nil, errors.New("invalid user id")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var u User
+	if err := database.DB.Collection("users").FindOne(ctx, bson.M{"_id": oid}).Decode(&u); err != nil {
+		return nil, err
+	}
+	u.ID = u.ObjectID.Hex()
+	return &u, nil
+}
+
+func GetUserByEmail(email string) (*User, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var u User
+	if err := database.DB.Collection("users").FindOne(ctx, bson.M{"email": email}).Decode(&u); err != nil {
+		return nil, err
+	}
+	u.ID = u.ObjectID.Hex()
+	return &u, nil
+}
+
+func GetAllUsers(limit, offset int) ([]User, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	opts := options.Find().
+		SetSort(bson.D{bson.E{Key: "created_at", Value: -1}}).
+		SetSkip(int64(offset)).
+		SetLimit(int64(limit))
+
+	cursor, err := database.DB.Collection("users").Find(ctx, bson.M{}, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var users []User
+	if err := cursor.All(ctx, &users); err != nil {
+		return nil, err
+	}
+	for i := range users {
+		users[i].ID = users[i].ObjectID.Hex()
+	}
+	return users, nil
+}
+
+func UpdateUser(user *User) error {
+	oid, err := bson.ObjectIDFromHex(user.ID)
+	if err != nil {
+		return errors.New("invalid user id")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	user.UpdatedAt = time.Now().UTC()
+	update := bson.M{
+		"$set": bson.M{
+			"email":      user.Email,
+			"first_name": user.FirstName,
+			"last_name":  user.LastName,
+			"updated_at": user.UpdatedAt,
+		},
+	}
+	_, err = database.DB.Collection("users").UpdateOne(ctx, bson.M{"_id": oid}, update)
+	return err
+}
+
+func DeleteUser(id string) error {
+	oid, err := bson.ObjectIDFromHex(id)
+	if err != nil {
+		return errors.New("invalid user id")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err = database.DB.Collection("users").DeleteOne(ctx, bson.M{"_id": oid})
+	return err
+}
+
+func CountUsers() (int64, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	return database.DB.Collection("users").CountDocuments(ctx, bson.M{})
+}
+
+{{- else }}
+
+var (
+	memMu    sync.RWMutex
+	memUsers = make([]User, 0)
+	memSeq   int
+)
+
+func CreateUser(user *User) error {
+	memMu.Lock()
+	defer memMu.Unlock()
+
+	for _, existing := range memUsers {
+		if existing.Email == user.Email {
+			return errors.New("email already exists")
+		}
+	}
+	memSeq++
+	now := time.Now().UTC()
+	user.ID = fmt.Sprintf("%d", memSeq)
+	user.CreatedAt = now
+	user.UpdatedAt = now
+	memUsers = append(memUsers, *user)
+	return nil
+}
+
+func GetUserByID(id string) (*User, error) {
+	memMu.RLock()
+	defer memMu.RUnlock()
+
+	for _, u := range memUsers {
+		if u.ID == id {
+			copyU := u
+			return &copyU, nil
+		}
+	}
+	return nil, errors.New("user not found")
+}
+
+func GetUserByEmail(email string) (*User, error) {
+	memMu.RLock()
+	defer memMu.RUnlock()
+
+	for _, u := range memUsers {
+		if u.Email == email {
+			copyU := u
+			return &copyU, nil
+		}
+	}
+	return nil, errors.New("user not found")
+}
+
+func GetAllUsers(limit, offset int) ([]User, error) {
+	memMu.RLock()
+	defer memMu.RUnlock()
+
+	if offset >= len(memUsers) {
+		return []User{}, nil
+	}
+	end := offset + limit
+	if end > len(memUsers) {
+		end = len(memUsers)
+	}
+	out := make([]User, end-offset)
+	copy(out, memUsers[offset:end])
+	return out, nil
+}
+
+func UpdateUser(user *User) error {
+	memMu.Lock()
+	defer memMu.Unlock()
+
+	for i := range memUsers {
+		if memUsers[i].ID == user.ID {
+			user.UpdatedAt = time.Now().UTC()
+			memUsers[i] = *user
+			return nil
+		}
+	}
+	return errors.New("user not found")
+}
+
+func DeleteUser(id string) error {
+	memMu.Lock()
+	defer memMu.Unlock()
+
+	for i := range memUsers {
+		if memUsers[i].ID == id {
+			memUsers = append(memUsers[:i], memUsers[i+1:]...)
+			return nil
+		}
+	}
+	return errors.New("user not found")
+}
+
+func CountUsers() (int64, error) {
+	memMu.RLock()
+	defer memMu.RUnlock()
+
+	return int64(len(memUsers)), nil
+}
+
+{{- end }}

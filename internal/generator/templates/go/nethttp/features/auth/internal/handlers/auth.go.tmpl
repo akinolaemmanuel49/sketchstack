@@ -1,0 +1,103 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"{{ .ModulePath }}/internal/middleware"
+	"{{ .ModulePath }}/internal/models"
+	"{{ .ModulePath }}/internal/utils"
+)
+
+type LoginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type RegisterRequest struct {
+	Email     string `json:"email"`
+	Password  string `json:"password"`
+	FirstName string `json:"first_name,omitempty"`
+	LastName  string `json:"last_name,omitempty"`
+}
+
+type AuthResponse struct {
+	Token string      `json:"token"`
+	User  models.User `json:"user"`
+}
+
+func writeAuthJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func Login(w http.ResponseWriter, r *http.Request) {
+	var req LoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Email == "" || req.Password == "" {
+		writeAuthJSON(w, http.StatusBadRequest, map[string]string{"error": "Email and password are required"})
+		return
+	}
+	user, err := models.GetUserByEmail(req.Email)
+	if err != nil {
+		writeAuthJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid credentials"})
+		return
+	}
+	if err := utils.CheckPassword(user.PasswordHash, req.Password); err != nil {
+		writeAuthJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid credentials"})
+		return
+	}
+	token, err := utils.GenerateJWT(user.ID, user.Email)
+	if err != nil {
+		writeAuthJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to generate token"})
+		return
+	}
+	writeAuthJSON(w, http.StatusOK, AuthResponse{Token: token, User: *user})
+}
+
+func Register(w http.ResponseWriter, r *http.Request) {
+	var req RegisterRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Email == "" || req.Password == "" {
+		writeAuthJSON(w, http.StatusBadRequest, map[string]string{"error": "Email and password are required"})
+		return
+	}
+	if existing, _ := models.GetUserByEmail(req.Email); existing != nil {
+		writeAuthJSON(w, http.StatusConflict, map[string]string{"error": "User already exists"})
+		return
+	}
+	hashed, err := utils.HashPassword(req.Password)
+	if err != nil {
+		writeAuthJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	user := &models.User{
+		Email:        req.Email,
+		PasswordHash: hashed,
+		FirstName:    req.FirstName,
+		LastName:     req.LastName,
+	}
+	if err := models.CreateUser(user); err != nil {
+		writeAuthJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to create user"})
+		return
+	}
+	token, err := utils.GenerateJWT(user.ID, user.Email)
+	if err != nil {
+		writeAuthJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to generate token"})
+		return
+	}
+	writeAuthJSON(w, http.StatusCreated, AuthResponse{Token: token, User: *user})
+}
+
+func GetProfile(w http.ResponseWriter, r *http.Request) {
+	userID, _ := r.Context().Value(middleware.UserIDKey).(string)
+	if userID == "" {
+		writeAuthJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+		return
+	}
+	user, err := models.GetUserByID(userID)
+	if err != nil {
+		writeAuthJSON(w, http.StatusNotFound, map[string]string{"error": "User not found"})
+		return
+	}
+	writeAuthJSON(w, http.StatusOK, user)
+}

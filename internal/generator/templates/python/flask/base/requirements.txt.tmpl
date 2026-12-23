@@ -1,0 +1,24 @@
+flask{{ if .IsAsync }}[async]{{ end }}>=3.1.0
+{{- if .UsePydantic }}
+pydantic>=2.10.0
+pydantic-settings>=2.7.0
+{{- end }}
+{{- if .HasAuth }}
+pyjwt>=2.10.0
+bcrypt>=4.2.0
+{{- end }}
+{{- if .HasPostgres }}
+{{- if eq .Driver "psycopg" }}
+psycopg[binary]>=3.2.0
+{{- else }}
+sqlalchemy>=2.0.36
+psycopg[binary]>=3.2.0
+{{- end }}
+{{- end }}
+{{- if .HasMongo }}
+{{- if eq .Driver "motor" }}
+motor>=3.6.0
+{{- else }}
+pymongo>=4.10.0
+{{- end }}
+{{- end }}

@@ -1,0 +1,50 @@
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+
+	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4/middleware"
+	{{- if .HasDB }}
+	"{{ .ModulePath }}/internal/database"
+	{{- end }}
+	{{- if or .HasUser .HasAuth }}
+	"{{ .ModulePath }}/internal/routes"
+	{{- end }}
+)
+
+func main() {
+	e := echo.New()
+	e.Use(middleware.Logger())
+	e.Use(middleware.Recover())
+	{{- if .HasAuth }}
+	e.Use(middleware.CORS())
+	{{- end }}
+
+	{{- if .HasDB }}
+	if err := database.Connect(); err != nil {
+		log.Fatal("Failed to connect to database:", err)
+	}
+	defer database.Close()
+	{{- end }}
+
+	e.GET("/api/health", func(c echo.Context) error {
+		return c.JSON(http.StatusOK, map[string]string{"status": "ok", "service": "{{ .ProjectName }}"})
+	})
+
+	{{- if .HasAuth }}
+	routes.SetupAuthRoutes(e)
+	{{- end }}
+	{{- if .HasUser }}
+	routes.SetupUserRoutes(e)
+	{{- end }}
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8000"
+	}
+	log.Printf("Server starting on port %s", port)
+	e.Logger.Fatal(e.Start(":" + port))
+}

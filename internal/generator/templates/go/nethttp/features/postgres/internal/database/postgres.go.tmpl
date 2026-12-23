@@ -1,0 +1,130 @@
+package database
+
+import (
+	"fmt"
+	"log"
+	"os"
+	{{- if eq .Driver "pgx" }}
+	"context"
+	"github.com/jackc/pgx/v5/pgxpool"
+	{{- else if eq .Driver "gorm" }}
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	{{- else }}
+	"time"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jmoiron/sqlx"
+	{{- end }}
+)
+
+{{- if eq .Driver "pgx" }}
+var Pool *pgxpool.Pool
+{{- else if eq .Driver "gorm" }}
+var DB *gorm.DB
+{{- else }}
+var DB *sqlx.DB
+{{- end }}
+
+// Connect establishes a connection to PostgreSQL.
+func Connect() error {
+	dsn := fmt.Sprintf(
+		"host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
+		getEnv("DB_HOST", "localhost"),
+		getEnv("DB_PORT", "5432"),
+		getEnv("DB_USER", "postgres"),
+		getEnv("DB_PASSWORD", "password"),
+		getEnv("DB_NAME", "{{ .ProjectName }}"),
+		getEnv("DB_SSLMODE", "disable"),
+	)
+
+	{{- if eq .Driver "pgx" }}
+	var err error
+	Pool, err = pgxpool.New(context.Background(), dsn)
+	if err != nil {
+		return fmt.Errorf("failed to create pgx pool: %w", err)
+	}
+	if err := Pool.Ping(context.Background()); err != nil {
+		return fmt.Errorf("failed to ping postgres: %w", err)
+	}
+	{{- else if eq .Driver "gorm" }}
+	var err error
+	DB, err = gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		return fmt.Errorf("failed to connect with gorm: %w", err)
+	}
+	{{- else }}
+	var err error
+	DB, err = sqlx.Connect("pgx", dsn)
+	if err != nil {
+		return fmt.Errorf("failed to connect with sqlx: %w", err)
+	}
+	DB.SetMaxOpenConns(25)
+	DB.SetMaxIdleConns(25)
+	DB.SetConnMaxLifetime(5 * time.Minute)
+	{{- end }}
+
+	log.Println("Connected to PostgreSQL")
+
+	{{- if .HasUser }}
+	if err := runMigrations(); err != nil {
+		return fmt.Errorf("failed to run migrations: %w", err)
+	}
+	{{- end }}
+	return nil
+}
+
+// Close closes the PostgreSQL connection.
+func Close() error {
+	{{- if eq .Driver "pgx" }}
+	if Pool != nil {
+		Pool.Close()
+	}
+	return nil
+	{{- else if eq .Driver "gorm" }}
+	if DB != nil {
+		sqlDB, err := DB.DB()
+		if err != nil {
+			return err
+		}
+		return sqlDB.Close()
+	}
+	return nil
+	{{- else }}
+	if DB != nil {
+		return DB.Close()
+	}
+	return nil
+	{{- end }}
+}
+
+{{- if .HasUser }}
+func runMigrations() error {
+	query := `
+	CREATE TABLE IF NOT EXISTS users (
+		id SERIAL PRIMARY KEY,
+		email VARCHAR(255) UNIQUE NOT NULL,
+		password_hash VARCHAR(255) NOT NULL DEFAULT '',
+		first_name VARCHAR(100) NOT NULL DEFAULT '',
+		last_name VARCHAR(100) NOT NULL DEFAULT '',
+		created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);`
+
+	{{- if eq .Driver "pgx" }}
+	_, err := Pool.Exec(context.Background(), query)
+	return err
+	{{- else if eq .Driver "gorm" }}
+	return DB.Exec(query).Error
+	{{- else }}
+	_, err := DB.Exec(query)
+	return err
+	{{- end }}
+}
+{{- end }}
+
+func getEnv(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}

@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import jwt
+from django.contrib.auth import authenticate
+from django.contrib.auth.models import User
+from django.http import HttpRequest, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+
+
+def _issue_token(user: User) -> str:
+    secret = os.getenv("JWT_SECRET", "change-this-secret-in-production")
+    payload: dict[str, Any] = {
+        "sub": str(user.id),
+        "email": user.email,
+        "exp": datetime.now(timezone.utc) + timedelta(hours=24),
+    }
+    return jwt.encode(payload, secret, algorithm="HS256")
+
+
+@csrf_exempt
+def register_view(request: HttpRequest) -> JsonResponse:
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+    body = json.loads(request.body or b"{}")
+    email = str(body.get("email", "")).strip()
+    password = str(body.get("password", ""))
+    if not email or not password:
+        return JsonResponse({"error": "Email and password are required"}, status=400)
+    if User.objects.filter(username=email).exists():
+        return JsonResponse({"error": "User already exists"}, status=409)
+    user = User.objects.create_user(username=email, email=email, password=password)
+    return JsonResponse({"access_token": _issue_token(user), "id": user.id}, status=201)
+
+
+@csrf_exempt
+def login_view(request: HttpRequest) -> JsonResponse:
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+    body = json.loads(request.body or b"{}")
+    email = str(body.get("email", "")).strip()
+    password = str(body.get("password", ""))
+    user = authenticate(username=email, password=password)
+    if user is None:
+        return JsonResponse({"error": "Invalid credentials"}, status=401)
+    return JsonResponse({"access_token": _issue_token(user)})

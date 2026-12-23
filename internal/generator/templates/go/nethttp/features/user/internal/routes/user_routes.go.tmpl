@@ -1,0 +1,23 @@
+package routes
+
+import (
+	"net/http"
+
+	"{{ .ModulePath }}/internal/handlers"
+	{{- if .HasAuth }}
+	"{{ .ModulePath }}/internal/middleware"
+	{{- end }}
+)
+
+func SetupUserRoutes(mux *http.ServeMux) {
+	{{- if .HasAuth }}
+	wrap := middleware.AuthMiddleware
+	{{- else }}
+	wrap := func(h http.HandlerFunc) http.HandlerFunc { return h }
+	{{- end }}
+	mux.HandleFunc("POST /api/users", wrap(handlers.CreateUser))
+	mux.HandleFunc("GET /api/users", wrap(handlers.GetUsers))
+	mux.HandleFunc("GET /api/users/{id}", wrap(handlers.GetUser))
+	mux.HandleFunc("PUT /api/users/{id}", wrap(handlers.UpdateUser))
+	mux.HandleFunc("DELETE /api/users/{id}", wrap(handlers.DeleteUser))
+}

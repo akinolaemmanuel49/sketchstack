@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+from flask import Blueprint, Response, jsonify, request
+
+from app.models import user_store
+from app.schemas import UserCreate, UserOut
+
+users_bp = Blueprint("users", __name__)
+
+
+def _serialize(u: object) -> dict[str, object]:
+    {{- if .UsePydantic }}
+    out = UserOut(
+        id=getattr(u, "id"),
+        email=getattr(u, "email"),
+        first_name=getattr(u, "first_name"),
+        last_name=getattr(u, "last_name"),
+        created_at=getattr(u, "created_at"),
+    )
+    return out.model_dump(mode="json")
+    {{- else }}
+    out = UserOut(
+        id=getattr(u, "id"),
+        email=getattr(u, "email"),
+        first_name=getattr(u, "first_name"),
+        last_name=getattr(u, "last_name"),
+        created_at=getattr(u, "created_at"),
+    )
+    return out.to_dict()
+    {{- end }}
+
+
+@users_bp.post("")
+{{- if .IsAsync }}
+async def create_user() -> tuple[Response, int]:
+{{- else }}
+def create_user() -> tuple[Response, int]:
+{{- end }}
+    data = request.get_json(silent=True) or {}
+    try:
+        payload = UserCreate(**data)
+        rec = user_store.create(
+            email=str(payload.email),
+            first_name=payload.first_name,
+            last_name=payload.last_name,
+        )
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(_serialize(rec)), 201
+
+
+@users_bp.get("")
+{{- if .IsAsync }}
+async def list_users() -> Response:
+{{- else }}
+def list_users() -> Response:
+{{- end }}
+    return jsonify([_serialize(u) for u in user_store.list_all()])
+
+
+@users_bp.get("/<user_id>")
+{{- if .IsAsync }}
+async def get_user(user_id: str) -> tuple[Response, int] | Response:
+{{- else }}
+def get_user(user_id: str) -> tuple[Response, int] | Response:
+{{- end }}
+    rec = user_store.get_by_id(user_id)
+    if rec is None:
+        return jsonify({"error": "User not found"}), 404
+    return jsonify(_serialize(rec))
+
+
+@users_bp.delete("/<user_id>")
+{{- if .IsAsync }}
+async def delete_user(user_id: str) -> tuple[str, int] | tuple[Response, int]:
+{{- else }}
+def delete_user(user_id: str) -> tuple[str, int] | tuple[Response, int]:
+{{- end }}
+    if not user_store.delete(user_id):
+        return jsonify({"error": "User not found"}), 404
+    return "", 204

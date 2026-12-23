@@ -4,108 +4,127 @@ import (
 	"fmt"
 	"log"
 	"os"
+	{{- if eq .Driver "pgx" }}
+	"context"
+	"github.com/jackc/pgx/v5/pgxpool"
+	{{- else if eq .Driver "gorm" }}
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	{{- else }}
 	"time"
-
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
-	_ "github.com/lib/pq"
+	{{- end }}
 )
 
+{{- if eq .Driver "pgx" }}
+var Pool *pgxpool.Pool
+{{- else if eq .Driver "gorm" }}
+var DB *gorm.DB
+{{- else }}
 var DB *sqlx.DB
+{{- end }}
 
-// Config holds database configuration
-type Config struct {
-	Host     string
-	Port     string
-	User     string
-	Password string
-	DBName   string
-	SSLMode  string
-}
-
-// Connect establishes a connection to PostgreSQL database
+// Connect establishes a connection to PostgreSQL.
 func Connect() error {
-	config := Config{
-		Host:     getEnv("DB_HOST", "localhost"),
-		Port:     getEnv("DB_PORT", "5432"),
-		User:     getEnv("DB_USER", "postgres"),
-		Password: getEnv("DB_PASSWORD", "password"),
-		DBName:   getEnv("DB_NAME", "{{ .ProjectName }}"),
-		SSLMode:  getEnv("DB_SSLMODE", "disable"),
-	}
-
-	// Build connection string
-	connStr := fmt.Sprintf(
+	dsn := fmt.Sprintf(
 		"host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
-		config.Host, config.Port, config.User, config.Password, config.DBName, config.SSLMode,
+		getEnv("DB_HOST", "localhost"),
+		getEnv("DB_PORT", "5432"),
+		getEnv("DB_USER", "postgres"),
+		getEnv("DB_PASSWORD", "password"),
+		getEnv("DB_NAME", "{{ .ProjectName }}"),
+		getEnv("DB_SSLMODE", "disable"),
 	)
 
+	{{- if eq .Driver "pgx" }}
 	var err error
-	DB, err = sqlx.Connect("postgres", connStr)
+	Pool, err = pgxpool.New(context.Background(), dsn)
 	if err != nil {
-		return fmt.Errorf("failed to connect to database: %w", err)
+		return fmt.Errorf("failed to create pgx pool: %w", err)
 	}
-
-	// Configure connection pool
+	if err := Pool.Ping(context.Background()); err != nil {
+		return fmt.Errorf("failed to ping postgres: %w", err)
+	}
+	{{- else if eq .Driver "gorm" }}
+	var err error
+	DB, err = gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		return fmt.Errorf("failed to connect with gorm: %w", err)
+	}
+	{{- else }}
+	var err error
+	DB, err = sqlx.Connect("pgx", dsn)
+	if err != nil {
+		return fmt.Errorf("failed to connect with sqlx: %w", err)
+	}
 	DB.SetMaxOpenConns(25)
 	DB.SetMaxIdleConns(25)
 	DB.SetConnMaxLifetime(5 * time.Minute)
+	{{- end }}
 
-	// Test the connection
-	if err := DB.Ping(); err != nil {
-		return fmt.Errorf("failed to ping database: %w", err)
-	}
-
-	log.Println("✅ Connected to PostgreSQL database")
+	log.Println("Connected to PostgreSQL")
 
 	{{- if .HasUser }}
-	// Run migrations
 	if err := runMigrations(); err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)
 	}
 	{{- end }}
-
 	return nil
 }
 
-// Close closes the database connection
+// Close closes the PostgreSQL connection.
 func Close() error {
+	{{- if eq .Driver "pgx" }}
+	if Pool != nil {
+		Pool.Close()
+	}
+	return nil
+	{{- else if eq .Driver "gorm" }}
+	if DB != nil {
+		sqlDB, err := DB.DB()
+		if err != nil {
+			return err
+		}
+		return sqlDB.Close()
+	}
+	return nil
+	{{- else }}
 	if DB != nil {
 		return DB.Close()
 	}
 	return nil
+	{{- end }}
 }
 
 {{- if .HasUser }}
-// runMigrations runs database migrations
 func runMigrations() error {
-	// Create users table if it doesn't exist
-	userTableSQL := `
+	query := `
 	CREATE TABLE IF NOT EXISTS users (
 		id SERIAL PRIMARY KEY,
 		email VARCHAR(255) UNIQUE NOT NULL,
-		password_hash VARCHAR(255) NOT NULL,
-		first_name VARCHAR(100),
-		last_name VARCHAR(100),
-		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-	);
+		password_hash VARCHAR(255) NOT NULL DEFAULT '',
+		first_name VARCHAR(100) NOT NULL DEFAULT '',
+		last_name VARCHAR(100) NOT NULL DEFAULT '',
+		created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);`
 
-	CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
-	`
-
-	if _, err := DB.Exec(userTableSQL); err != nil {
-		return fmt.Errorf("failed to create users table: %w", err)
-	}
-
-	log.Println("✅ Database migrations completed")
-	return nil
+	{{- if eq .Driver "pgx" }}
+	_, err := Pool.Exec(context.Background(), query)
+	return err
+	{{- else if eq .Driver "gorm" }}
+	return DB.Exec(query).Error
+	{{- else }}
+	_, err := DB.Exec(query)
+	return err
+	{{- end }}
 }
 {{- end }}
 
-// getEnv gets environment variable with fallback
 func getEnv(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
+	if v := os.Getenv(key); v != "" {
+		return v
 	}
 	return fallback
 }

@@ -6,15 +6,9 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// SetupAuthRoutes configures authentication routes
 func SetupAuthRoutes(app *fiber.App) {
-	api := app.Group("/api")
-
-	// Auth routes (public)
-	auth := api.Group("/auth")
+	auth := app.Group("/api/auth")
 	auth.Post("/login", handlers.Login)
 	auth.Post("/register", handlers.Register)
-
-	// Protected routes
 	auth.Get("/profile", middleware.AuthMiddleware(), handlers.GetProfile)
 }

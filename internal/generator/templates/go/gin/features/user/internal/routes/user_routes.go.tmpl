@@ -1,0 +1,21 @@
+package routes
+
+import (
+	"{{ .ModulePath }}/internal/handlers"
+	{{- if .HasAuth }}
+	"{{ .ModulePath }}/internal/middleware"
+	{{- end }}
+	"github.com/gin-gonic/gin"
+)
+
+func SetupUserRoutes(r *gin.Engine) {
+	users := r.Group("/api/users")
+	{{- if .HasAuth }}
+	users.Use(middleware.AuthMiddleware())
+	{{- end }}
+	users.POST("", handlers.CreateUser)
+	users.GET("", handlers.GetUsers)
+	users.GET("/:id", handlers.GetUser)
+	users.PUT("/:id", handlers.UpdateUser)
+	users.DELETE("/:id", handlers.DeleteUser)
+}
