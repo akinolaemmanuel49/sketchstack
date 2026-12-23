@@ -1,0 +1,59 @@
+import { randomUUID } from "node:crypto";
+
+export interface UserRecord {
+  id: string;
+  email: string;
+  passwordHash: string;
+  firstName: string;
+  lastName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const users = new Map<string, UserRecord>();
+
+export const userStore = {
+  create(input: { email: string; passwordHash?: string; firstName?: string; lastName?: string }): UserRecord {
+    for (const u of users.values()) {
+      if (u.email === input.email) {
+        throw new Error("User already exists");
+      }
+    }
+    const now = new Date().toISOString();
+    const rec: UserRecord = {
+      id: randomUUID(),
+      email: input.email,
+      passwordHash: input.passwordHash ?? "",
+      firstName: input.firstName ?? "",
+      lastName: input.lastName ?? "",
+      createdAt: now,
+      updatedAt: now,
+    };
+    users.set(rec.id, rec);
+    return rec;
+  },
+  findAll(): UserRecord[] {
+    return Array.from(users.values());
+  },
+  findById(id: string): UserRecord | undefined {
+    return users.get(id);
+  },
+  findByEmail(email: string): UserRecord | undefined {
+    for (const u of users.values()) {
+      if (u.email === email) return u;
+    }
+    return undefined;
+  },
+  update(id: string, patch: { email?: string; firstName?: string; lastName?: string }): UserRecord | undefined {
+    const rec = users.get(id);
+    if (!rec) return undefined;
+    if (patch.email !== undefined) rec.email = patch.email;
+    if (patch.firstName !== undefined) rec.firstName = patch.firstName;
+    if (patch.lastName !== undefined) rec.lastName = patch.lastName;
+    rec.updatedAt = new Date().toISOString();
+    return rec;
+  },
+  remove(id: string): boolean {
+    return users.delete(id);
+  },
+};

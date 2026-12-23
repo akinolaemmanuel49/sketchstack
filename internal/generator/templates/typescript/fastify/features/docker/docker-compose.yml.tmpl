@@ -1,0 +1,41 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+{{- if .HasPostgres }}
+    environment:
+      DATABASE_URL: postgresql://postgres:password@postgres:5432/{{ .PackageName }}
+    depends_on:
+      postgres:
+        condition: service_healthy
+{{- else if .HasMongo }}
+    environment:
+      MONGO_URI: mongodb://mongo:27017/{{ .PackageName }}
+    depends_on:
+      - mongo
+{{- end }}
+{{- if .HasPostgres }}
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: {{ .PackageName }}
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+{{- else if .HasMongo }}
+
+  mongo:
+    image: mongo:8
+    ports:
+      - "27017:27017"
+{{- end }}

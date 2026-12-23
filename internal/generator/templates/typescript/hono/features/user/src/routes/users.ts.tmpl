@@ -1,0 +1,35 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import { userStore } from "../models/user.js";
+
+export const userRoutes = new Hono();
+
+const createUserSchema = z.object({
+  email: z.string().email(),
+  firstName: z.string().optional(),
+  lastName: z.string().optional(),
+});
+
+userRoutes.post("/", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = createUserSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  try {
+    return c.json(userStore.create(parsed.data), 201);
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 409);
+  }
+});
+
+userRoutes.get("/", (c) => c.json(userStore.findAll()));
+
+userRoutes.get("/:id", (c) => {
+  const user = userStore.findById(c.req.param("id"));
+  if (!user) return c.json({ error: "User not found" }, 404);
+  return c.json(user);
+});
+
+userRoutes.delete("/:id", (c) => {
+  if (!userStore.remove(c.req.param("id"))) return c.json({ error: "User not found" }, 404);
+  return c.body(null, 204);
+});

@@ -85,6 +85,14 @@ var djangoDrivers = []DriverSpec{
 	{ID: "pymongo", Name: "PyMongo", Database: DBMongo, Description: "Official MongoDB driver alongside Django"},
 }
 
+var tsDrivers = []DriverSpec{
+	{ID: "prisma", Name: "Prisma ORM", Database: DBPostgres, Description: "Type-safe Prisma client and schema migrations"},
+	{ID: "drizzle", Name: "Drizzle ORM", Database: DBPostgres, Description: "Lightweight TypeScript SQL ORM with pg"},
+	{ID: "typeorm", Name: "TypeORM", Database: DBPostgres, Description: "Decorator-based TypeScript ORM for PostgreSQL"},
+	{ID: "mongoose", Name: "Mongoose", Database: DBMongo, Description: "Schema-based MongoDB ODM for Node.js"},
+	{ID: "mongodb", Name: "MongoDB Driver", Database: DBMongo, Description: "Official MongoDB Node.js driver"},
+}
+
 var languages = []LanguageSpec{
 	{
 		ID:              "go",
@@ -134,6 +142,18 @@ var languages = []LanguageSpec{
 					{ID: "async", Name: "Async Mode", Description: "Use ASGI (uvicorn) and async views", Default: false},
 				},
 			},
+		},
+	},
+	{
+		ID:              "typescript",
+		Name:            "TypeScript",
+		Description:     "Modern Node.js / TypeScript backend services",
+		NeedsModulePath: false,
+		Frameworks: []FrameworkSpec{
+			{ID: "nestjs", Name: "NestJS", Description: "Progressive, modular TypeScript framework with DI & class-validator", Drivers: tsDrivers},
+			{ID: "express", Name: "Express", Description: "Minimalist Node.js web framework with Zod validation", Drivers: tsDrivers},
+			{ID: "fastify", Name: "Fastify", Description: "Fast, low-overhead Node.js web framework with Zod validation", Drivers: tsDrivers},
+			{ID: "hono", Name: "Hono", Description: "Ultrafast Web-Standards framework with @hono/node-server & Zod", Drivers: tsDrivers},
 		},
 	},
 }

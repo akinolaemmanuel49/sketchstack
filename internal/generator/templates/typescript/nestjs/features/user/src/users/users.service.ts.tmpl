@@ -1,0 +1,53 @@
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+
+export interface UserEntity {
+  id: string;
+  email: string;
+  passwordHash: string;
+  firstName: string;
+  lastName: string;
+}
+
+@Injectable()
+export class UsersService {
+  private readonly users = new Map<string, UserEntity>();
+
+  create(input: { email: string; passwordHash?: string; firstName?: string; lastName?: string }): UserEntity {
+    if (this.findByEmail(input.email)) {
+      throw new ConflictException("User already exists");
+    }
+    const user: UserEntity = {
+      id: randomUUID(),
+      email: input.email,
+      passwordHash: input.passwordHash ?? "",
+      firstName: input.firstName ?? "",
+      lastName: input.lastName ?? "",
+    };
+    this.users.set(user.id, user);
+    return user;
+  }
+
+  findAll(): UserEntity[] {
+    return Array.from(this.users.values());
+  }
+
+  findById(id: string): UserEntity {
+    const user = this.users.get(id);
+    if (!user) throw new NotFoundException("User not found");
+    return user;
+  }
+
+  findByEmail(email: string): UserEntity | undefined {
+    for (const u of this.users.values()) {
+      if (u.email === email) return u;
+    }
+    return undefined;
+  }
+
+  remove(id: string): void {
+    if (!this.users.delete(id)) {
+      throw new NotFoundException("User not found");
+    }
+  }
+}

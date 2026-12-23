@@ -1,0 +1,44 @@
+import { Router } from "express";
+import { z } from "zod";
+import { userStore } from "../models/user.js";
+import { hashPassword, signToken, verifyPassword } from "../utils/jwt.js";
+
+export const authRouter = Router();
+
+const authSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6),
+  firstName: z.string().optional(),
+  lastName: z.string().optional(),
+});
+
+authRouter.post("/register", async (req, res) => {
+  const parsed = authSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const passwordHash = await hashPassword(parsed.data.password);
+    const user = userStore.create({ ...parsed.data, passwordHash });
+    const token = signToken({ sub: user.id, email: user.email });
+    res.status(201).json({ accessToken: token, user: { id: user.id, email: user.email } });
+  } catch (err) {
+    res.status(409).json({ error: (err as Error).message });
+  }
+});
+
+authRouter.post("/login", async (req, res) => {
+  const parsed = authSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+  const user = userStore.findByEmail(parsed.data.email);
+  if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+    res.status(401).json({ error: "Invalid credentials" });
+    return;
+  }
+  const token = signToken({ sub: user.id, email: user.email });
+  res.json({ accessToken: token, user: { id: user.id, email: user.email } });
+});

@@ -1,0 +1,26 @@
+import express from "express";
+{{- if .HasAuth }}
+import { authRouter } from "./routes/auth.js";
+{{- end }}
+{{- if .HasUser }}
+import { usersRouter } from "./routes/users.js";
+{{- end }}
+
+const app = express();
+app.use(express.json());
+
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok", service: "{{ .ProjectName }}" });
+});
+
+{{- if .HasAuth }}
+app.use("/api/auth", authRouter);
+{{- end }}
+{{- if .HasUser }}
+app.use("/api/users", usersRouter);
+{{- end }}
+
+const port = Number(process.env.PORT ?? 8000);
+app.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});

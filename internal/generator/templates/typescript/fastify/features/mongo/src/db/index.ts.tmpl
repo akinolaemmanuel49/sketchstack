@@ -1,0 +1,58 @@
+{{- if eq .Driver "mongoose" }}
+import mongoose, { Schema, model } from "mongoose";
+
+export interface IUser {
+  email: string;
+  passwordHash: string;
+  firstName: string;
+  lastName: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const userSchema = new Schema<IUser>(
+  {
+    email: { type: String, required: true, unique: true },
+    passwordHash: { type: String, default: "" },
+    firstName: { type: String, default: "" },
+    lastName: { type: String, default: "" },
+  },
+  { timestamps: true }
+);
+
+export const UserModel = model<IUser>("User", userSchema);
+
+export async function connectDB(): Promise<void> {
+  await mongoose.connect(process.env.MONGO_URI ?? "mongodb://localhost:27017/{{ .PackageName }}");
+}
+
+export async function closeDB(): Promise<void> {
+  await mongoose.disconnect();
+}
+{{- else }}
+import { Db, MongoClient } from "mongodb";
+
+let client: MongoClient | null = null;
+let db: Db | null = null;
+
+export async function connectDB(): Promise<Db> {
+  if (db) return db;
+  client = new MongoClient(process.env.MONGO_URI ?? "mongodb://localhost:27017");
+  await client.connect();
+  db = client.db("{{ .PackageName }}");
+  return db;
+}
+
+export function getDB(): Db {
+  if (!db) throw new Error("MongoDB not connected");
+  return db;
+}
+
+export async function closeDB(): Promise<void> {
+  if (client) {
+    await client.close();
+    client = null;
+    db = null;
+  }
+}
+{{- end }}

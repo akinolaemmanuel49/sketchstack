@@ -1,0 +1,28 @@
+import { Controller, Get, Module } from "@nestjs/common";
+{{- if .HasUser }}
+import { UsersModule } from "./users/users.module";
+{{- end }}
+{{- if .HasAuth }}
+import { AuthModule } from "./auth/auth.module";
+{{- end }}
+
+@Controller("api/health")
+export class HealthController {
+  @Get()
+  health(): { status: string; service: string } {
+    return { status: "ok", service: "{{ .ProjectName }}" };
+  }
+}
+
+@Module({
+  imports: [
+{{- if .HasUser }}
+    UsersModule,
+{{- end }}
+{{- if .HasAuth }}
+    AuthModule,
+{{- end }}
+  ],
+  controllers: [HealthController],
+})
+export class AppModule {}
