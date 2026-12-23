@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+from flask import Flask, Response, jsonify
+
+from app.config import settings
+{{- if .HasAuth }}
+from app.routes.auth import auth_bp
+{{- end }}
+{{- if .HasUser }}
+from app.routes.users import users_bp
+{{- end }}
+
+
+def create_app() -> Flask:
+    app = Flask(settings.app_name)
+
+    @app.get("/api/health")
+    {{- if .IsAsync }}
+    async def health() -> Response:
+    {{- else }}
+    def health() -> Response:
+    {{- end }}
+        return jsonify({"status": "ok", "service": settings.app_name})
+
+    {{- if .HasAuth }}
+    app.register_blueprint(auth_bp, url_prefix="/api/auth")
+    {{- end }}
+    {{- if .HasUser }}
+    app.register_blueprint(users_bp, url_prefix="/api/users")
+    {{- end }}
+    return app
+
+
+app = create_app()
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=settings.port)

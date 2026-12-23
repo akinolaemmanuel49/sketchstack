@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, status
+
+from app.models.user import user_store
+from app.schemas.user import UserCreate, UserOut, UserUpdate
+
+router = APIRouter()
+
+
+@router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+{{- if .IsAsync }}
+async def create_user(payload: UserCreate) -> UserOut:
+{{- else }}
+def create_user(payload: UserCreate) -> UserOut:
+{{- end }}
+    try:
+        rec = user_store.create(
+            email=str(payload.email),
+            first_name=payload.first_name,
+            last_name=payload.last_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return UserOut(
+        id=rec.id,
+        email=rec.email,
+        first_name=rec.first_name,
+        last_name=rec.last_name,
+        created_at=rec.created_at,
+        updated_at=rec.updated_at,
+    )
+
+
+@router.get("", response_model=list[UserOut])
+{{- if .IsAsync }}
+async def list_users(limit: int = 10, offset: int = 0) -> list[UserOut]:
+{{- else }}
+def list_users(limit: int = 10, offset: int = 0) -> list[UserOut]:
+{{- end }}
+    return [
+        UserOut(
+            id=u.id,
+            email=u.email,
+            first_name=u.first_name,
+            last_name=u.last_name,
+            created_at=u.created_at,
+            updated_at=u.updated_at,
+        )
+        for u in user_store.list_all(limit=limit, offset=offset)
+    ]
+
+
+@router.get("/{user_id}", response_model=UserOut)
+{{- if .IsAsync }}
+async def get_user(user_id: str) -> UserOut:
+{{- else }}
+def get_user(user_id: str) -> UserOut:
+{{- end }}
+    rec = user_store.get_by_id(user_id)
+    if rec is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return UserOut(
+        id=rec.id,
+        email=rec.email,
+        first_name=rec.first_name,
+        last_name=rec.last_name,
+        created_at=rec.created_at,
+        updated_at=rec.updated_at,
+    )
+
+
+@router.put("/{user_id}", response_model=UserOut)
+{{- if .IsAsync }}
+async def update_user(user_id: str, payload: UserUpdate) -> UserOut:
+{{- else }}
+def update_user(user_id: str, payload: UserUpdate) -> UserOut:
+{{- end }}
+    rec = user_store.update(
+        user_id,
+        email=str(payload.email) if payload.email is not None else None,
+        first_name=payload.first_name,
+        last_name=payload.last_name,
+    )
+    if rec is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return UserOut(
+        id=rec.id,
+        email=rec.email,
+        first_name=rec.first_name,
+        last_name=rec.last_name,
+        created_at=rec.created_at,
+        updated_at=rec.updated_at,
+    )
+
+
+@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+{{- if .IsAsync }}
+async def delete_user(user_id: str) -> None:
+{{- else }}
+def delete_user(user_id: str) -> None:
+{{- end }}
+    if not user_store.delete(user_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")

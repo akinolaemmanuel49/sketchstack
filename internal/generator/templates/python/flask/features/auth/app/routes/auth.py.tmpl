@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import bcrypt
+import jwt
+from flask import Blueprint, Response, jsonify, request
+
+from app.config import settings
+from app.models import user_store
+
+auth_bp = Blueprint("auth", __name__)
+
+
+def _create_token(user_id: str, email: str) -> str:
+    exp = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
+    payload: dict[str, Any] = {"sub": user_id, "email": email, "exp": exp}
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
+@auth_bp.post("/register")
+{{- if .IsAsync }}
+async def register() -> tuple[Response, int]:
+{{- else }}
+def register() -> tuple[Response, int]:
+{{- end }}
+    data = request.get_json(silent=True) or {}
+    email = str(data.get("email", "")).strip()
+    password = str(data.get("password", ""))
+    if not email or not password:
+        return jsonify({"error": "Email and password are required"}), 400
+    hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    try:
+        rec = user_store.create(
+            email=email,
+            password_hash=hashed,
+            first_name=str(data.get("first_name", "")),
+            last_name=str(data.get("last_name", "")),
+        )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 409
+    return jsonify({"access_token": _create_token(rec.id, rec.email)}), 201
+
+
+@auth_bp.post("/login")
+{{- if .IsAsync }}
+async def login() -> tuple[Response, int]:
+{{- else }}
+def login() -> tuple[Response, int]:
+{{- end }}
+    data = request.get_json(silent=True) or {}
+    email = str(data.get("email", "")).strip()
+    password = str(data.get("password", ""))
+    rec = user_store.get_by_email(email)
+    if rec is None or not bcrypt.checkpw(password.encode("utf-8"), rec.password_hash.encode("utf-8")):
+        return jsonify({"error": "Invalid credentials"}), 401
+    return jsonify({"access_token": _create_token(rec.id, rec.email)}), 200
