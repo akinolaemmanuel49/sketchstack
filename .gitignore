@@ -27,3 +27,7 @@ dump/
 go.work
 
 # End of https://www.toptal.com/developers/gitignore/api/go
+
+# Web UI build artifacts
+web/node_modules/
+web/dist/
